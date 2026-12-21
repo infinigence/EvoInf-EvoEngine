@@ -8,6 +8,10 @@ import types
 import unittest
 from unittest import mock
 
+import pytest
+
+pytest.importorskip("transformers")
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -228,6 +232,7 @@ class LGeGLUIntegrationTests(unittest.TestCase):
             )
 
     def test_visible_op_decomposes_inside_fullgraph_aot_compile(self):
+        pytest.importorskip("triton")
         if not hasattr(torch.library, "triton_op"):
             self.skipTest("torch.library.triton_op unavailable")
         from torch._dynamo.backends.common import aot_autograd

@@ -22,11 +22,11 @@ RUNTIME = ROOT / "enginetailor/models/pi05/runtime.py"
 EXPECTED = {
     "candidate": {
         "_candidate_attn_impl": "1c50695048deccceaf69056c372a42631eb192952ccd69eccbb8366b4da43b51",
-        "_denoise_compile_forward": "696eace580f0d6c30136e00255995606801f5120848d032718a5f1a49c4f4135",
-        "_denoise_graph_forward": "2e6bf0c53f9c4a1c62b897f573dd0d212ffeeb67f33a5da89713ce0a9916dbd9",
-        "_embed_prefix_candidate": "ac9b152a94d96bb472c4afcbe8c5e91ac1dcf88913c3d2c55200b32ce5399660",
-        "_embed_prefix_compiled": "33ba0ad36884e29b5927f7f87068b1015802ab6b9a34d384394fb215ba294b1a",
-        "forward_candidate": "2700bbada1c9e0aa41ce2472dd19bbaa6f7f39fe9785fe1cd00ebc0247287d85",
+        "_denoise_compile_forward": "d69d3545158d06ec3ebbb39e07625fa8fee6c1a317d1cfc85039f02e512eafdb",
+        "_denoise_graph_forward": "26112824f9ed85eecd5b9b57258ef02b01f2f66127d59ce294d7c48eb04de26f",
+        "_embed_prefix_candidate": "7bc25c64cb5068ab71cd3520090f8e81df882be5e936f9debc6e1c29b5ff5b05",
+        "_embed_prefix_compiled": "4096dd9b4aeb6ec68b5882894ed598425280c7d945e7c4500202da64f1226790",
+        "forward_candidate": "a4d20bb70ac7bfda0d3d6d3bac314dc2218f12860e1932b6f5a0025e12a9e404",
     },
     "frozen": {
         "Pi0Network._all_conds": "ee96db89bd982e5069878cc74d054390a47a2f32a4a9abfd5ab0a05e6377afb2",
@@ -220,7 +220,7 @@ def test_compile_graph_eager_order_and_context_cleanup(public_model):
     model, module, events, lm, ex = public_model
 
     def fail(name):
-        def call(*args):
+        def call(*args, **kwargs):
             events.append(name)
             raise RuntimeError(name)
 
@@ -250,7 +250,7 @@ def test_strict_compile_failure_restores_contexts(public_model, monkeypatch):
     model, module, events, lm, ex = public_model
     monkeypatch.setenv("ENGINETAILOR_PI05_COMPILE_STRICT", "1")
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError("compile failed")
 
     model._denoise_compile_forward = fail
@@ -265,8 +265,8 @@ def test_strict_compile_failure_restores_contexts(public_model, monkeypatch):
 def test_successful_compile_precedes_graph_and_restores(public_model):
     model, module, events, lm, ex = public_model
     result = object()
-    model._denoise_compile_forward = lambda *a: result
-    model._denoise_graph_forward = lambda *a: pytest.fail("graph after compile success")
+    model._denoise_compile_forward = lambda *a, **k: result
+    model._denoise_graph_forward = lambda *a, **k: pytest.fail("graph after compile success")
     assert model.forward_candidate(*inputs("cuda")) is result
     assert events == ["custom+", "calibrate", "quant+", "quant-", "custom-"]
     assert (
@@ -286,7 +286,7 @@ def test_supplied_noise_does_not_sample(public_model):
 def test_graph_success_after_compile_failure(public_model):
     model, module, events, lm, ex = public_model
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         events.append("compile")
         raise RuntimeError("unsupported")
 

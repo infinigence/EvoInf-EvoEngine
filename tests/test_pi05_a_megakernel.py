@@ -8,6 +8,10 @@ import types
 import unittest
 from unittest import mock
 
+import pytest
+
+pytest.importorskip("transformers")
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -94,6 +98,7 @@ class AMegakernelTests(unittest.TestCase):
         self.assertEqual(probe.REMOVABLE_BYTES_PER_ACTION, 442_368_000)
 
     def test_kernel_has_two_accumulators_original_weights_and_one_store(self):
+        pytest.importorskip("triton")
         source = inspect.getsource(probe._a_dual_geglu_kernel.fn)
         self.assertIn("gate_acc = tl.zeros", source)
         self.assertIn("up_acc = tl.zeros", source)

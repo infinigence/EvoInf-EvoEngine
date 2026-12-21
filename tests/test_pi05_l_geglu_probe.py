@@ -47,6 +47,7 @@ class LGeGLUProbeTests(unittest.TestCase):
         )
 
     def test_kernel_has_two_fp32_accumulators_bf16_boundaries_one_store(self):
+        pytest.importorskip("triton")
         source = inspect.getsource(probe._dual_geglu_kernel.fn)
         self.assertIn("gate_acc = tl.zeros", source)
         self.assertIn("up_acc = tl.zeros", source)

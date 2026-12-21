@@ -619,6 +619,7 @@ class LFusedRMSNormTests(unittest.TestCase):
         torch._dynamo.reset()
 
     def test_triton_op_decomposes_inside_fullgraph_aot_compile(self):
+        pytest.importorskip("triton")
         from torch._dynamo.backends.common import aot_autograd
         from torch._subclasses.fake_tensor import FakeTensorMode
 
@@ -797,6 +798,7 @@ class LFusedRMSNormTests(unittest.TestCase):
         )
 
     def test_triton_kernel_is_registered_strict_and_offline_sm87(self):
+        pytest.importorskip("triton")
         from torch._library.triton import get_triton_kernels_for_op
 
         triton_fused.validate_triton_op_registration()
