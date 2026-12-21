@@ -1,7 +1,8 @@
 """CPU/mock/static contracts for default-OFF Pi05 A seam fusion.
 
 No test in this file queries or launches CUDA.  The exact Triton
-specializations are covered by the driver-free sm_87 compile script.
+specializations are covered by a driver-free sm_87 compile harness that
+is not part of this repository.
 """
 from __future__ import annotations
 
