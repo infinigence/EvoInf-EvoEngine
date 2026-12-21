@@ -388,11 +388,11 @@ class Pi0Network(nn.Module):
 
     # ---- V-stage compile helper (candidate slot; oracle `embed_prefix` frozen) #
     def _embed_prefix_candidate(self, images, img_masks, lang_tokens, lang_masks,
-                                device, break_stage):
+                                device, break_stage, *, prepared_call=None):
         """Compatibility entry into the model-local candidate runtime."""
         from . import runtime
         import sys
-        return runtime._embed_prefix_candidate(self, images, img_masks, lang_tokens, lang_masks, device, break_stage, _model=sys.modules[__name__])
+        return runtime._embed_prefix_candidate(self, images, img_masks, lang_tokens, lang_masks, device, break_stage, prepared_call=prepared_call, _model=sys.modules[__name__])
 
     def _embed_prefix_compiled(self, images, img_masks, lang_tokens, lang_masks):
         """Compatibility entry into the model-local candidate runtime."""
@@ -412,8 +412,8 @@ class Pi0Network(nn.Module):
     # ---- torch.compile denoise helper (candidate slot; oracle frozen) ------- #
     def _denoise_compile_forward(self, prefix_embs, prefix_pad_masks, prefix_mask_4d,
                                  prefix_position_ids, prefix_len, num_flow_steps,
-                                 noise, device, bsize):
+                                 noise, device, bsize, *, prepared_call=None):
         """Compatibility entry into the model-local candidate runtime."""
         from . import runtime
         import sys
-        return runtime._denoise_compile_forward(self, prefix_embs, prefix_pad_masks, prefix_mask_4d, prefix_position_ids, prefix_len, num_flow_steps, noise, device, bsize, _model=sys.modules[__name__])
+        return runtime._denoise_compile_forward(self, prefix_embs, prefix_pad_masks, prefix_mask_4d, prefix_position_ids, prefix_len, num_flow_steps, noise, device, bsize, prepared_call=prepared_call, _model=sys.modules[__name__])

@@ -48,6 +48,12 @@ Env gate
 ``off`` / 0 → the STAGES=LA cuBLAS tip (383.9 ms) is restored bit-for-bit. When
 ``down`` is on, ``compile_stages()`` also drops A-fusion (keeps the bit-identical
 manual A-graph) so the combined path stays under the 8e-3 relerr bar.
+
+``ENGINETAILOR_PI05_DOWN_CONFIG`` is an unset-by-default tuning seam for one validated
+fixed config (for example ``BM64_BN256_BK64_GM8_W8_S3``).  It never changes the
+merged M=968 default unless explicitly supplied.  The canonical config joins
+the Pi05 compile signature so an in-process A/B cannot replay a stale outer-L
+CUDA graph under a new candidate label.
 """
 from __future__ import annotations
 
@@ -64,6 +70,8 @@ try:
     _HAVE_TRITON = True
 except Exception:  # pragma: no cover - exercised in the no-Triton import test
     _HAVE_TRITON = False
+
+from .pi05_bf16_down_tuning import down_config_from_env
 
 # ---- fixed launch config (compile/replay-safe; picked by mb_pickcfg.py) ----- #
 # BM128/BN256/BK64/warps8/stages4 was the fastest sm_87 config that fits shared
@@ -130,10 +138,17 @@ def _launch(x2d: torch.Tensor, w: torch.Tensor, cfg: dict) -> torch.Tensor:
 
 
 def _triton_linear(x2d: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
-    """bf16 ``x2d @ w.T`` with fp32 accumulate; robust config ladder → cuBLAS."""
+    """BF16 ``x2d @ w.T`` with fp32 accumulation and a safe default ladder."""
+    override = down_config_from_env()
+    primary = _PRIMARY if override is None else override.kernel_kwargs()
     try:
-        return _launch(x2d, w, _PRIMARY)
+        return _launch(x2d, w, primary)
     except Exception:
+        # Tuning runs must fail loudly instead of accidentally timing the fixed
+        # fallback under a candidate label.  The default path retains its
+        # original Triton -> conservative Triton -> cuBLAS safety ladder.
+        if override is not None:
+            raise
         try:
             return _launch(x2d, w, _FALLBACK)
         except Exception:

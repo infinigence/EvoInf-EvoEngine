@@ -40,25 +40,27 @@ def _candidate_attn_impl():
     default = os.environ.get("ENGINETAILOR_PI05_ATTN", "sdpa").strip().lower()
     lm = os.environ.get("ENGINETAILOR_PI05_ATTN_L", default).strip().lower()
     ex = os.environ.get("ENGINETAILOR_PI05_ATTN_A", default).strip().lower()
-    # flashinfer is an L-stage-only backend (Gemma-2B prefill, head_dim 256 on
-    # sm_87 via a vendored/path-pinned FlashInfer build; see
-    # backends/pi05_flashinfer_attn.py). It is opaque to torch.compile, so it is
-    # only wired on the eager L-prefill; the A-stage denoise expert has no
-    # flashinfer path. Registering here is idempotent + cheap.
-    if lm == "flashinfer":
+    # FlashInfer is available for the eager L prefill and, separately, as a
+    # fixed-plan native-GQA wrapper captured by the manual A graph. The
+    # experimental `flashinfer_compiled` L backend moves the already-planned
+    # run behind a torch.library custom op so L remains inductor-compiled.
+    # Registration is idempotent + cheap.
+    if lm in ("flashinfer", "flashinfer_compiled") or ex == "flashinfer":
         from enginetailor.backends.pi05_flashinfer_attn import register_flashinfer_attention
 
         if not register_flashinfer_attention():
             raise RuntimeError(
-                "ENGINETAILOR_PI05_ATTN_L=flashinfer but flashinfer is unavailable "
+                "Pi05 FlashInfer attention requested but flashinfer is unavailable "
                 "(set ENGINETAILOR_FLASHINFER_SITE to a pinned sm_87 build)."
             )
-    if lm not in ("eager", "sdpa", "flashinfer"):
+    if lm not in ("eager", "sdpa", "flashinfer", "flashinfer_compiled"):
         raise ValueError(
-            f"ENGINETAILOR_PI05_ATTN_L={lm!r} not in {{'eager','sdpa','flashinfer'}}"
+            f"ENGINETAILOR_PI05_ATTN_L={lm!r} not in "
+            "{'eager','sdpa','flashinfer','flashinfer_compiled'}"
         )
-    if ex not in ("eager", "sdpa"):
-        raise ValueError(f"ENGINETAILOR_PI05_ATTN_A={ex!r} not in {{'eager','sdpa'}}")
+    if ex not in ("eager", "sdpa", "flashinfer"):
+        raise ValueError(
+            f"ENGINETAILOR_PI05_ATTN_A={ex!r} not in {{'eager','sdpa','flashinfer'}}")
     return lm, ex
 
 
@@ -85,7 +87,7 @@ def forward_candidate(
       * ``"zero_out"`` — zero the action output projection, collapsing every
         action to the bias; also must be convicted.
 
-    The optimized Pi05 path ships two stacked levers on this slot:
+    The optimized Pi05 path ships three stacked levers on this slot:
 
       1. **Attention backend** via ``$ENGINETAILOR_PI05_ATTN{,_L,_A}`` (default
          ``sdpa`` after owner recalibration; see `_candidate_attn_impl`).
@@ -94,6 +96,15 @@ def forward_candidate(
          CUDA; see `enginetailor/graph_pi05.py`). Kill switch: ``ENGINETAILOR_PI05_GRAPH=0``
          → eager denoise loop. Negative-control / CPU always take the eager
          loop so the gate still convicts through the reference body.
+      3. **Prefix compaction** via ``ENGINETAILOR_PI05_COMPACT_PREFIX=1`` (default
+         OFF). Rows already invalid in ``prefix_pad_masks`` are removed
+         before L/A metadata and KV allocation. B>1/unsupported layouts
+         fall back to dense.
+      4. **Whole masked-view skip** via ``ENGINETAILOR_PI05_SKIP_MASKED_VIEWS=1``
+         (default OFF, and requires prefix compaction). Safe B=1 camera
+         views whose scalar mask is false are omitted before SigLIP, in
+         original view order. Negative-control, unsafe attention-marker,
+         and V-compile layouts stay dense.
     """
     device = images[0].device
     bsize = images[0].shape[0]
@@ -122,10 +133,61 @@ def forward_candidate(
     _cm = maybe_custom_ops(self)
     _cm.__enter__()
     _lq_cm = None  # L-W8A8 quant swap (entered after calibration, below)
+    _lgup_cm = None  # strict-BF16 L gate/up row pack (default OFF)
+    _lgeglu_cm = None  # qualified dual-GeGLU whole-MLP swap (default OFF)
+    _lrms_cm = None  # compact-L RMSNorm experiments (default OFF)
+    _prepared_call = None  # certified layout metadata; values remain fresh
     try:
+        if break_stage is None:
+            from enginetailor.backends.pi05_prepared_boundary import (
+                maybe_begin_prepared_boundary,
+            )
+
+            _prepared_call = maybe_begin_prepared_boundary(
+                self,
+                images,
+                img_masks,
+                lang_tokens,
+                lang_masks,
+                num_flow_steps,
+            )
         prefix_embs, prefix_pad_masks, prefix_att_masks = self._embed_prefix_candidate(
-            images, img_masks, lang_tokens, lang_masks, device, break_stage
+            images,
+            img_masks,
+            lang_tokens,
+            lang_masks,
+            device,
+            break_stage,
+            prepared_call=_prepared_call,
         )
+        # Strict-BF16 Phase-1 candidate: after V (which is dense unless the
+        # separately gated whole-view candidate safely omitted a false
+        # camera), remove invalid prefix rows for L/A. Default OFF;
+        # negative-control stays on the pre-existing dense/reference glue.
+        if _prepared_call is not None:
+            (
+                prefix_embs,
+                prefix_pad_masks,
+                prefix_att_masks,
+            ) = _prepared_call.compact_prefix(
+                prefix_embs,
+                prefix_pad_masks,
+                prefix_att_masks,
+                allow_compaction=break_stage is None,
+            )
+        else:
+            from enginetailor.backends.pi05_prefix_compact import maybe_compact_prefix
+
+            (
+                prefix_embs,
+                prefix_pad_masks,
+                prefix_att_masks,
+            ) = maybe_compact_prefix(
+                prefix_embs,
+                prefix_pad_masks,
+                prefix_att_masks,
+                allow_compaction=break_stage is None,
+            )
         # Per-call orchestration cache (env-gated ENGINETAILOR_PI05_ORCH_CACHE, tip
         # default ON; kill =0): the block-causal prefix additive mask + position_ids are
         # INVARIANT for the fixed contract (functions of the padding pattern +
@@ -143,10 +205,20 @@ def forward_candidate(
             if (orch_cache_enabled() and break_stage is None)
             else None
         )
-        if _orch is not None:
+        _prepared_prefix = (
+            None
+            if _prepared_call is None
+            else _prepared_call.prefix_metadata()
+        )
+        if _prepared_prefix is not None:
+            prefix_mask_4d, prefix_position_ids = _prepared_prefix
+        elif _orch is not None:
             prefix_mask_4d, prefix_position_ids = _orch.prefix(
-                self, prefix_pad_masks, prefix_att_masks
-            )
+                self, prefix_pad_masks, prefix_att_masks)
+            if _prepared_call is not None:
+                _prepared_call.record_prefix(
+                    prefix_mask_4d, prefix_position_ids
+                )
         else:
             prefix_att_2d = _model.make_att_2d_masks(prefix_pad_masks, prefix_att_masks)
             prefix_position_ids = _model.torch.cumsum(prefix_pad_masks, dim=1) - 1
@@ -193,8 +265,169 @@ def forward_candidate(
                     )
                     self._quant_l_warned = True
 
+        # Qualified compact-L dual GeGLU front-end (default OFF). The
+        # original `dual` mode is opaque; `dual_visible` exposes the same
+        # Triton launch to AOT/Inductor. Both consume original gate/up
+        # weights, apply required BF16 boundaries plus tanh-GeLU/multiply,
+        # and feed the current down_proj (including the accepted custom
+        # down wrapper). Whole-MLP wrappers are cached with stable
+        # identities, add no packed weights, and are restored in finally.
+        from enginetailor.backends.pi05_l_geglu import (
+            install_l_geglu,
+            l_geglu_enabled,
+            l_geglu_strict,
+        )
+
+        if (
+            l_geglu_enabled()
+            and break_stage is None
+            and device.type == "cuda"
+        ):
+            try:
+                keepalive = getattr(self, "_l_geglu_keepalive", None)
+                if keepalive is None:
+                    keepalive = []
+                    self._l_geglu_keepalive = keepalive
+                _lgeglu_cm = install_l_geglu(
+                    self, keepalive=keepalive
+                )
+                _lgeglu_cm.__enter__()
+            except Exception as exc:
+                if l_geglu_strict():
+                    raise
+                _lgeglu_cm = None
+                if not getattr(self, "_l_geglu_warned", False):
+                    print(
+                        "[pi05] L dual-GeGLU unavailable, separate BF16 "
+                        f"fallback: {type(exc).__name__}: "
+                        f"{str(exc).splitlines()[0][:100]}"
+                    )
+                    self._l_geglu_warned = True
+
+        # Strict-BF16 compact-L gate/up row pack (default OFF).  Cache one
+        # [gate|up] weight and two stable leaf wrappers per layer, then swap
+        # only gate_proj/up_proj for this candidate call.  Keeping the HF
+        # MLP itself (and the accepted custom down_proj) intact avoids the
+        # whole-MLP Dynamo recompile pathology seen by the prior GeGLU
+        # experiment. The qualified dual mode above supersedes packing; both
+        # knobs cannot compose. The compile signature includes both modes.
+        from enginetailor.backends.pi05_l_gate_up_pack import (
+            install_l_gate_up_pack,
+            l_gate_up_pack_enabled,
+        )
+
+        if (
+            l_gate_up_pack_enabled()
+            and not l_geglu_enabled()
+            and break_stage is None
+            and device.type == "cuda"
+        ):
+            try:
+                keepalive = getattr(self, "_l_gate_up_pack_keepalive", None)
+                if keepalive is None:
+                    keepalive = []
+                    self._l_gate_up_pack_keepalive = keepalive
+                _lgup_cm = install_l_gate_up_pack(
+                    self, keepalive=keepalive
+                )
+                _lgup_cm.__enter__()
+            except Exception as exc:
+                if _model.os.environ.get(
+                    "ENGINETAILOR_PI05_L_GATE_UP_PACK_STRICT", "0"
+                ) == "1":
+                    raise
+                _lgup_cm = None
+                if not getattr(self, "_l_gate_up_pack_warned", False):
+                    print(
+                        "[pi05] L gate/up pack unavailable, separate BF16 "
+                        f"fallback: {type(exc).__name__}: "
+                        f"{str(exc).splitlines()[0][:100]}"
+                    )
+                    self._l_gate_up_pack_warned = True
+
+        # Compact-L RMSNorm experiments (default OFF). ``flashinfer`` swaps
+        # only the 37 regular Gemma norms for stable out-buffer wrappers.
+        # The fused modes instead install a candidate-only whole-L runner
+        # that carries the residual through 36 (or one selected set of 18)
+        # residual-add -> next-norm seams. ``triton_fused`` is functional
+        # and compile-visible; FlashInfer modes use mutation custom ops.
+        # All retain original BF16 weights and leave A/the oracle untouched.
+        from enginetailor.backends.pi05_l_rmsnorm import (
+            install_l_rmsnorm,
+            l_rmsnorm_enabled as l_rmsnorm_plain_enabled,
+            l_rmsnorm_strict as l_rmsnorm_plain_strict,
+        )
+        from enginetailor.backends.pi05_l_fused_rmsnorm import (
+            install_l_fused_rmsnorm,
+            l_rmsnorm_enabled as l_rmsnorm_fused_enabled,
+            l_rmsnorm_strict as l_rmsnorm_fused_strict,
+        )
+
+        _lrms_plain = l_rmsnorm_plain_enabled()
+        _lrms_fused = (
+            False
+            if _lrms_plain
+            else l_rmsnorm_fused_enabled()
+        )
+        _lrms_enabled = _lrms_plain or _lrms_fused
+        _lrms_strict = (
+            l_rmsnorm_plain_strict()
+            if _lrms_plain
+            else l_rmsnorm_fused_strict()
+        )
+        if (
+            _lrms_enabled
+            and break_stage is None
+            and device.type == "cuda"
+        ):
+            try:
+                if _lrms_plain:
+                    keepalive = getattr(
+                        self, "_l_rmsnorm_keepalive", None
+                    )
+                    if keepalive is None:
+                        keepalive = []
+                        self._l_rmsnorm_keepalive = keepalive
+                    _lrms_cm = install_l_rmsnorm(
+                        self, keepalive=keepalive
+                    )
+                else:
+                    keepalive = getattr(
+                        self, "_l_fused_rmsnorm_keepalive", None
+                    )
+                    if keepalive is None:
+                        keepalive = []
+                        self._l_fused_rmsnorm_keepalive = keepalive
+                    _lrms_cm = install_l_fused_rmsnorm(
+                        self,
+                        prefix_len=prefix_len,
+                        keepalive=keepalive,
+                    )
+                _lrms_cm.__enter__()
+            except Exception as exc:
+                if _lrms_strict:
+                    raise
+                _lrms_cm = None
+                warning_attr = (
+                    "_l_rmsnorm_warned"
+                    if _lrms_plain
+                    else "_l_fused_rmsnorm_warned"
+                )
+                if not getattr(self, warning_attr, False):
+                    mode_label = (
+                        "regular FlashInfer"
+                        if _lrms_plain
+                        else "fused-add"
+                    )
+                    print(
+                        f"[pi05] L {mode_label} RMSNorm unavailable, "
+                        f"original Gemma fallback: {type(exc).__name__}: "
+                        f"{str(exc).splitlines()[0][:100]}"
+                    )
+                    setattr(self, warning_attr, True)
+
         # torch.compile (inductor) path — default-OFF kill switch
-        # ENGINETAILOR_PI05_COMPILE (see enginetailor/compile_pi05.py). Drives the FROZEN
+        # ENGINETAILOR_PI05_COMPILE (see enginetailor/models/pi05/compile.py). Drives the FROZEN
         # L-prefix / denoise-step through inductor fusion; the L-prefix is the
         # ~66%-of-wall lever the manual graph could not reach (compute-bound to
         # launch overhead, but fusible). Takes precedence over the A-graph when
@@ -218,9 +451,14 @@ def forward_candidate(
                     noise,
                     device,
                     bsize,
+                    prepared_call=_prepared_call,
                 )
             except Exception as exc:  # unsupported compile → clean fallback
-                if _model.os.environ.get("ENGINETAILOR_PI05_COMPILE_STRICT", "0") == "1":
+                if (
+                    _model.os.environ.get("ENGINETAILOR_PI05_COMPILE_STRICT", "0") == "1"
+                    or (l_geglu_enabled() and l_geglu_strict())
+                    or (_lrms_enabled and _lrms_strict)
+                ):
                     raise
                 self._pi05_compiled = None
                 if not getattr(self, "_compile_warned", False):
@@ -292,14 +530,21 @@ def forward_candidate(
             x_t = _model.torch.zeros_like(x_t)
         return x_t
     finally:
-        _cm.__exit__(None, None, None)
+        if _lrms_cm is not None:
+            _lrms_cm.__exit__(None, None, None)
+        if _lgeglu_cm is not None:
+            _lgeglu_cm.__exit__(None, None, None)
+        if _lgup_cm is not None:
+            _lgup_cm.__exit__(None, None, None)
         if _lq_cm is not None:
             _lq_cm.__exit__(None, None, None)
+        _cm.__exit__(None, None, None)
         lm_cfg._attn_implementation, ex_cfg._attn_implementation = _saved
 
 
 def _embed_prefix_candidate(
-    self, images, img_masks, lang_tokens, lang_masks, device, break_stage, *, _model
+    self, images, img_masks, lang_tokens, lang_masks, device, break_stage,
+    *, prepared_call=None, _model,
 ):
     """Return `embed_prefix` (SigLIP vision + language embed, the V-stage),
     inductor-compiled when ``"V" in ENGINETAILOR_PI05_COMPILE_STAGES`` and the compile
@@ -316,6 +561,34 @@ def _embed_prefix_candidate(
         and compile_enabled()
         and "V" in compile_stages()
     )
+    # Phase-2 strict-BF16 candidate: the frozen embed_prefix layout assigns
+    # every image token an attention marker of zero.  Supply that proof
+    # explicitly to the fail-closed helper; it refuses to remove any masked
+    # view that carries a marker.  The compiled-V cache signature below
+    # includes the full image/mask tensor metadata, so a two-view candidate
+    # cannot accidentally reuse a compiled three-view callable.  Filtering
+    # is also coupled to Phase-1 compact-prefix so the final L/A prefix
+    # remains the established compact layout.
+    if prepared_call is not None:
+        images, img_masks = prepared_call.select_views(
+            images,
+            img_masks,
+            view_has_attention_markers=(False,) * len(images),
+            allow_skip=break_stage is None,
+            v_compile_active=v_active,
+            v_compile_shape_safe=True,
+        )
+    else:
+        from enginetailor.backends.pi05_skip_masked_views import maybe_skip_masked_views
+
+        images, img_masks = maybe_skip_masked_views(
+            images,
+            img_masks,
+            view_has_attention_markers=(False,) * len(images),
+            allow_skip=break_stage is None,
+            v_compile_active=v_active,
+            v_compile_shape_safe=True,
+        )
     if not v_active:
         return self.embed_prefix(images, img_masks, lang_tokens, lang_masks)
     try:
@@ -343,7 +616,30 @@ def _embed_prefix_compiled(self, images, img_masks, lang_tokens, lang_masks, *, 
     list in Python (graph-broken glue) around the SigLIP/embed compute.
     VERDICT: see runs/pi05-enginetailor-orin-compile-v-fullgraph/RESULT.md."""
     v_mode = _model.os.environ.get("ENGINETAILOR_PI05_COMPILE_VMODE", "default").strip()
-    sig = (v_mode,)
+    from enginetailor.backends.pi05_sm87_autotune import (
+        compile_cache_signature,
+        prepare_sm87_autotune,
+    )
+
+    sm87_autotune = prepare_sm87_autotune(images[0].device)
+
+    def _tensor_sig(tensor):
+        return (
+            tuple(tensor.shape),
+            tuple(tensor.stride()),
+            tensor.dtype,
+            tensor.device.type,
+            tensor.device.index,
+        )
+
+    sig = compile_cache_signature(
+        v_mode,
+        tuple(_tensor_sig(image) for image in images),
+        tuple(_tensor_sig(mask) for mask in img_masks),
+        _tensor_sig(lang_tokens),
+        _tensor_sig(lang_masks),
+        sm87_autotune=sm87_autotune,
+    )
     with _model.torch.inference_mode(False), _model.torch.no_grad():
         c = getattr(self, "_v_compiled", None)
         if c is None or getattr(self, "_v_compiled_sig", None) != sig:
@@ -382,8 +678,37 @@ def _denoise_graph_forward(
     from enginetailor.models.pi05.graph import Pi05DenoiseGraph
 
     g = getattr(self, "_denoise_graph", None)
-    if g is None or g.prefix_len != prefix_len or g.dtype != self._torch_dtype:
-        g = Pi05DenoiseGraph(self, prefix_len, device, self._torch_dtype)
+    a_backend = (
+        self.paligemma_with_expert.gemma_expert.model.config._attn_implementation
+    )
+    if a_backend == "flashinfer":
+        from enginetailor.backends.pi05_flashinfer_attn import fi_split_kv_mode
+
+        a_fi_plan_mode = fi_split_kv_mode("A")
+    else:
+        a_fi_plan_mode = "off"
+    from enginetailor.backends.pi05_a_megakernel import a_megakernel_signature
+    from enginetailor.backends.pi05_a_seam_fusion import a_seam_fusion_signature
+    from enginetailor.backends.pi05_a_qkv_rope_r2 import a_qkv_rope_r2_signature
+
+    a_mega_sig = a_megakernel_signature()
+    a_seam_sig = a_seam_fusion_signature()
+    a_qkv_rope_r2_sig = a_qkv_rope_r2_signature()
+    if (g is None or g.prefix_len != prefix_len or
+            g.dtype != self._torch_dtype or
+            getattr(g, "attention_backend", None) != a_backend or
+            getattr(g, "fi_split_kv_plan_mode", "off") != a_fi_plan_mode or
+            getattr(g, "a_megakernel_signature", None) != a_mega_sig or
+            getattr(g, "a_seam_fusion_signature", None) != a_seam_sig or
+            getattr(g, "a_qkv_rope_r2_signature", None)
+            != a_qkv_rope_r2_sig):
+        g = Pi05DenoiseGraph(
+            self,
+            prefix_len,
+            device,
+            self._torch_dtype,
+            fi_split_kv_plan_mode=a_fi_plan_mode,
+        )
         self._denoise_graph = g
     # Refill the persistent shared KV in place (L-prefix, fixed address).
     self.run_language_model_prefix(
@@ -429,9 +754,10 @@ def _denoise_compile_forward(
     device,
     bsize,
     *,
+    prepared_call=None,
     _model,
 ):
-    """Inductor-compiled twin of the candidate forward (see enginetailor/compile_pi05.py).
+    """Inductor-compiled twin of the candidate forward (see enginetailor/models/pi05/compile.py).
 
     torch.compile cannot trace this Gemma stack under `torch.inference_mode`
     ("Inference tensors cannot be saved for backward"), so this re-enters
@@ -443,9 +769,10 @@ def _denoise_compile_forward(
     """
     from enginetailor.models.pi05.compile import (
         Pi05Compiled,
-        compile_stages,
+        attention_compile_stages,
         compile_attn,
         compile_fullgraph,
+        compile_stages,
     )
 
     stages = compile_stages()
@@ -457,23 +784,19 @@ def _denoise_compile_forward(
     # forward_candidate set from _candidate_attn_impl; the caller's `finally`
     # restores the frozen oracle 'eager' values, so nothing leaks.
     l_attn, a_attn = compile_attn()
-    # flashinfer L attention is an opaque custom op → it cannot live inside
-    # the inductor-compiled L-prefix (graph break / untraceable plan()). When
-    # selected, register the HF backend and DROP "L" from the compiled stages
-    # so run_language_model_prefix runs EAGER with flashinfer attention (the
-    # A-stage graph/compile is untouched). This is the honest graph-coverage
-    # tradeoff: a 1.5× attn kernel bought at the cost of whole-L-prefix fusion
-    # — see backends/pi05_flashinfer_attn.py + RESULT.md. Env-gated, default
-    # OFF; kill-switch = ENGINETAILOR_PI05_ATTN_L=eager.
-    if l_attn == "flashinfer":
+    # The legacy `flashinfer` L backend still drops L because it plans inside
+    # the eager callback. The experimental `flashinfer_compiled` backend does
+    # NOT: Pi05Compiled plans a fixed compact-M=650 session first, then an
+    # opaque custom op keeps the surrounding L graph/fusion intact.
+    if l_attn in ("flashinfer", "flashinfer_compiled") or a_attn == "flashinfer":
         from enginetailor.backends.pi05_flashinfer_attn import register_flashinfer_attention
 
         if not register_flashinfer_attention():
             raise RuntimeError(
-                "ENGINETAILOR_PI05_ATTN_L=flashinfer but flashinfer is unavailable "
+                "Pi05 FlashInfer attention requested but flashinfer is unavailable "
                 "(set ENGINETAILOR_FLASHINFER_SITE to a pinned sm_87 build)."
             )
-        stages = stages - {"L"}
+    stages = attention_compile_stages(stages, l_attn)
     self.paligemma_with_expert.paligemma.language_model.config._attn_implementation = (
         l_attn
     )
@@ -482,24 +805,45 @@ def _denoise_compile_forward(
     # must rebuild Pi05Compiled so the L-prefix retraces with (or without) the
     # swapped Triton down_proj custom op baked into the inductor graph.
     from enginetailor.backends.pi05_bf16_ops import custom_ops_mode
+    from enginetailor.backends.pi05_bf16_down_tuning import down_config_signature
 
     # L-W8A8 quant mode also joins the signature: toggling ENGINETAILOR_PI05_QUANT_L must
     # rebuild Pi05Compiled so the L-prefix retraces with (or without) the fused
     # int8 _QuantMLP swapped into the 18 Gemma-2B layers.
     from enginetailor.backends.pi05_quant_l import quant_l_mode
+    from enginetailor.backends.pi05_l_gate_up_pack import l_gate_up_pack_mode
+    from enginetailor.backends.pi05_l_geglu import l_geglu_mode
+    from enginetailor.backends.pi05_l_fused_rmsnorm import l_rmsnorm_compile_mode
+    from enginetailor.backends.pi05_flashinfer_attn import fi_split_kv_modes
+    from enginetailor.backends.pi05_l_rmsnorm import l_rmsnorm_mode
+    from enginetailor.backends.pi05_a_megakernel import a_megakernel_signature
+    from enginetailor.backends.pi05_a_seam_fusion import a_seam_fusion_signature
+    from enginetailor.backends.pi05_a_qkv_rope_r2 import a_qkv_rope_r2_signature
+    from enginetailor.backends.pi05_sm87_autotune import (
+        compile_cache_signature,
+        prepare_sm87_autotune,
+    )
 
-    sig = (
-        prefix_len,
-        self._torch_dtype,
-        frozenset(stages),
-        l_mode,
-        a_mode,
-        l_attn,
-        a_attn,
-        fg_l,
-        fg_a,
-        custom_ops_mode(),
-        quant_l_mode(),
+    requested_fi_plan_modes = fi_split_kv_modes()
+    fi_plan_modes = (
+        requested_fi_plan_modes[0]
+        if l_attn in ("flashinfer", "flashinfer_compiled")
+        else "off",
+        requested_fi_plan_modes[1] if a_attn == "flashinfer" else "off",
+    )
+    sm87_autotune = prepare_sm87_autotune(device)
+    sig = compile_cache_signature(
+        prefix_len, self._torch_dtype, frozenset(stages), l_mode, a_mode,
+        l_attn, a_attn, fg_l, fg_a, custom_ops_mode(),
+        down_config_signature(), quant_l_mode(),
+        l_gate_up_pack_mode(), l_geglu_mode(),
+        l_rmsnorm_mode(),
+        l_rmsnorm_compile_mode(self),
+        fi_plan_modes,
+        a_megakernel_signature(),
+        a_seam_fusion_signature(),
+        a_qkv_rope_r2_signature(),
+        sm87_autotune=sm87_autotune,
     )
     with _model.torch.inference_mode(False), _model.torch.no_grad():
         c = getattr(self, "_pi05_compiled", None)
@@ -514,6 +858,7 @@ def _denoise_compile_forward(
                 a_mode,
                 fg_l,
                 fg_a,
+                fi_split_kv_modes=fi_plan_modes,
             )
             self._pi05_compiled = c
             self._pi05_compiled_sig = sig
@@ -540,5 +885,6 @@ def _denoise_compile_forward(
             bsize,
             self.action_horizon,
             self.action_dim,
+            prepared_call=prepared_call,
         )
         return out.clone()
