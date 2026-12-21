@@ -247,3 +247,9 @@ def launch_dual_geglu(
         num_stages=config.num_stages,
     )
     return output
+
+
+if not _HAVE_TRITON:  # pragma: no cover - import-only environments
+    # A sibling imports this name at module scope. Keep it resolvable on a
+    # Triton-less host; every launch path raises before it is dereferenced.
+    _dual_geglu_kernel = None

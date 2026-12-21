@@ -130,3 +130,12 @@ def validate_triton_op_registration() -> None:
         raise RuntimeError(
             "compile-visible Pi05 L add-RMSNorm did not register its Triton kernel"
         )
+
+
+if not _HAVE_TRITON:  # pragma: no cover - import-only environments
+    # A sibling imports these names at module scope. Keep them resolvable on a
+    # Triton-less host; every launch path raises before they are dereferenced.
+    _l_add_gemma_rmsnorm_kernel = None
+
+    def l_add_gemma_rmsnorm_triton_cuda(*_args, **_kwargs):
+        raise RuntimeError("l_add_gemma_rmsnorm_triton_cuda requires Triton")
