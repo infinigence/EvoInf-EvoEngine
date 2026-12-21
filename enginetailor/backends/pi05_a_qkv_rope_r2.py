@@ -89,8 +89,15 @@ _ON = {"1", "on", "true", "yes", "packed_fused_nhd"}
 
 
 def a_qkv_rope_r2_mode() -> str:
-    """Return the canonical product mode; the admitted survivor defaults ON."""
-    raw = os.environ.get("ENGINETAILOR_PI05_A_QKV_ROPE_R2", "1").strip().lower()
+    """Return the canonical product mode.
+
+    The measured winner in the private campaign defaulted ON. This lane ships it
+    default OFF so that the port does not change the public lane's default
+    kernels ahead of behavioural requalification on the declared hardware. Set
+    ``ENGINETAILOR_PI05_A_QKV_ROPE_R2=1`` for the measured configuration; ``0``
+    and unset both take the incumbent separate-projection path.
+    """
+    raw = os.environ.get("ENGINETAILOR_PI05_A_QKV_ROPE_R2", "0").strip().lower()
     if raw in _OFF:
         return "off"
     if raw in _ON:

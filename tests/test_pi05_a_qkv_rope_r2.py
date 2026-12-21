@@ -106,16 +106,18 @@ class Pi05AQKVRopeR2Tests(unittest.TestCase):
         self.assertTrue(report.k_nhd_contiguous)
         self.assertTrue(report.v_nhd_contiguous)
 
-    def test_product_mode_is_default_on_and_zero_is_exact_kill_switch(self):
+    def test_mode_is_default_off_and_one_selects_the_product_path(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("ENGINETAILOR_PI05_A_QKV_ROPE_R2", None)
+            self.assertEqual(qkv.a_qkv_rope_r2_mode(), "off")
+            self.assertFalse(qkv.a_qkv_rope_r2_enabled())
+            os.environ["ENGINETAILOR_PI05_A_QKV_ROPE_R2"] = "1"
             self.assertEqual(qkv.a_qkv_rope_r2_mode(), "packed_fused_nhd")
             self.assertEqual(
                 qkv.a_qkv_rope_r2_signature(), ("packed_fused_nhd",)
             )
             os.environ["ENGINETAILOR_PI05_A_QKV_ROPE_R2"] = "0"
             self.assertEqual(qkv.a_qkv_rope_r2_mode(), "off")
-            self.assertFalse(qkv.a_qkv_rope_r2_enabled())
             os.environ["ENGINETAILOR_PI05_A_QKV_ROPE_R2"] = "bogus"
             with self.assertRaises(ValueError):
                 qkv.a_qkv_rope_r2_mode()
