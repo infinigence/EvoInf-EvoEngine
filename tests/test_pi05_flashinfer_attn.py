@@ -8,6 +8,10 @@ import types
 import unittest
 from unittest import mock
 
+import pytest
+
+pytest.importorskip("transformers")
+
 import torch
 
 from enginetailor.backends import pi05_flashinfer_attn as fi_attn

@@ -7,6 +7,10 @@ import os
 import unittest
 from unittest import mock
 
+import pytest
+
+pytest.importorskip("transformers")
+
 import torch
 
 from enginetailor.backends.pi05_prefix_compact import maybe_compact_prefix

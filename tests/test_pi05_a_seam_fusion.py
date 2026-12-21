@@ -13,6 +13,10 @@ import types
 import unittest
 from unittest import mock
 
+import pytest
+
+pytest.importorskip("transformers")
+
 import torch
 import torch.nn as nn
 

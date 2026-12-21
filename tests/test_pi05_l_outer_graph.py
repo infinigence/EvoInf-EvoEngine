@@ -5,6 +5,10 @@ import types
 import unittest
 from unittest import mock
 
+import pytest
+
+pytest.importorskip("transformers")
+
 import torch
 
 from enginetailor.models.pi05 import runtime as candidate_runtime
