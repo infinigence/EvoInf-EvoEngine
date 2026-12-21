@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 from pathlib import Path
+import pytest
 import unittest
 
 import torch

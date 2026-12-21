@@ -6,6 +6,7 @@ import inspect
 import os
 from pathlib import Path
 import types
+import pytest
 import unittest
 from unittest import mock
 
