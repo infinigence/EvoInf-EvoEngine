@@ -114,3 +114,119 @@ def test_bind_launch_records_exact_session_without_transcript_text(tmp_path, mon
     assert binding["cwd"] == str(tmp_path.resolve())
     assert binding["agent"]["model"] == "model-a"
     assert "private transcript text" not in json.dumps(binding)
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _build_claude_cmd(script: str, variables: dict[str, str], settings: str | None) -> str:
+    import subprocess
+
+    lines = (REPO_ROOT / script).read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if "DEFAULT_CLAUDE_SETTINGS=" in line)
+    end = next(i for i in range(start, len(lines)) if "tmux send-keys" in lines[i])
+    block = "\n".join(lines[start:end])
+    env = {"PATH": "/usr/bin:/bin", **variables}
+    if settings is not None:
+        env["ENGINETAILOR_CLAUDE_SETTINGS"] = settings
+    res = subprocess.run(
+        ["/bin/bash", "-c", block + "\nprintf '%s' \"$CLAUDE_CMD\""],
+        env=env, capture_output=True, text=True, check=True,
+    )
+    return res.stdout
+
+
+@pytest.mark.parametrize(
+    "script,variables",
+    [
+        ("orchestrate/spawn.sh", {"MODEL": "claude-opus-5-5[1m]", "EFFORT": "xhigh"}),
+        ("orchestrate/campaign/manager_start.sh", {
+            "CLAUDE_SESSION_ID": SESSION, "MANAGER_MODEL": "claude-opus-5-5[1m]", "MANAGER_EFFORT": "high",
+        }),
+    ],
+)
+def test_claude_launch_passes_automode_disable_settings_by_default(script, variables):
+    import shlex
+
+    cmd = _build_claude_cmd(script, variables, None)
+    tokens = shlex.split(cmd)
+    assert "--dangerously-skip-permissions" in tokens
+    assert "--settings" in tokens
+    payload = json.loads(tokens[tokens.index("--settings") + 1])
+    assert payload == {
+        "skipDangerousModePermissionPrompt": True,
+        "permissions": {"disableAutoMode": "disable"},
+    }
+
+    custom = _build_claude_cmd(script, variables, "/tmp/custom claude/settings.json")
+    custom_tokens = shlex.split(custom)
+    assert custom_tokens[custom_tokens.index("--settings") + 1] == "/tmp/custom claude/settings.json"
+
+    disabled = _build_claude_cmd(script, variables, "none")
+    assert "--settings" not in shlex.split(disabled)
+
+
+def test_claude_settings_forwarded_across_campaign_scripts():
+    for script in (
+        "orchestrate/campaign/loop.sh",
+        "orchestrate/campaign/loop_start.sh",
+        "orchestrate/campaign/manager_start.sh",
+        "orchestrate/spawn.sh",
+    ):
+        assert "ENGINETAILOR_CLAUDE_SETTINGS" in (REPO_ROOT / script).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("script", ["orchestrate/spawn.sh", "orchestrate/campaign/manager_start.sh"])
+def test_claude_startup_loop_declines_auto_mode_modal_before_ready(tmp_path, script):
+    import subprocess
+
+    lines = (REPO_ROOT / script).read_text(encoding="utf-8").splitlines()
+    anchor = next(i for i, line in enumerate(lines) if "Make auto mode your default" in line)
+    start = max(i for i in range(anchor) if lines[i].strip() == "ready=false")
+    end = next(i for i in range(anchor, len(lines)) if lines[i].strip() == "done")
+    loop_block = "\n".join(lines[start:end + 1]).replace("sleep 2", ":").replace("sleep 0.3", ":")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    counter = tmp_path / "capture_count"
+    sent = tmp_path / "sent_keys.log"
+    fake_tmux = bin_dir / "tmux"
+    fake_tmux.write_text(
+        f"""#!/bin/bash
+if [ "$1" = "capture-pane" ]; then
+  n=0
+  [ -f "{counter}" ] && n="$(cat "{counter}")"
+  n=$((n + 1))
+  printf '%s' "$n" > "{counter}"
+  if [ "$n" -eq 1 ]; then
+    cat <<'EOF'
+Claude Code · API Usage Billing
+Make auto mode your default permission mode?
+Auto mode blocks mistakes like a stray force push, then Claude tries a safer way.
+❯ 1. Yes, use auto mode next time too
+  2. No, keep bypass and don't ask again
+Enter to confirm · Esc to cancel
+EOF
+  else
+    cat <<'EOF'
+Claude Code · API Usage Billing
+bypass permissions on (shift+tab to cycle)
+EOF
+  fi
+elif [ "$1" = "send-keys" ]; then
+  shift 3
+  printf '%s\\n' "$*" >> "{sent}"
+fi
+""",
+        encoding="utf-8",
+    )
+    fake_tmux.chmod(0o755)
+
+    res = subprocess.run(
+        ["/bin/bash", "-c", f"SESSION=test-claude\n{loop_block}\nprintf 'ready=%s' \"$ready\""],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        capture_output=True, text=True, check=True,
+    )
+    assert res.stdout == "ready=true"
+    assert int(counter.read_text()) == 2
+    assert sent.read_text().splitlines() == ["Down Enter"]

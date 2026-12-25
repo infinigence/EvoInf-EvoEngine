@@ -439,6 +439,7 @@ SESSION_ENV=(
   -e "ENGINETAILOR_JEV_WORKLOAD=${ENGINETAILOR_JEV_WORKLOAD:-}"
   -e "ENGINETAILOR_JEV_ANCHORS=${ENGINETAILOR_JEV_ANCHORS:-}"
   -e "ENGINETAILOR_CLAUDE_WORKER_PERMISSION=${ENGINETAILOR_CLAUDE_WORKER_PERMISSION:-}"
+  -e "ENGINETAILOR_CLAUDE_SETTINGS=${ENGINETAILOR_CLAUDE_SETTINGS:-}"
   -e "ENGINETAILOR_AGY_WORKER_PERMISSION=${ENGINETAILOR_AGY_WORKER_PERMISSION:-}"
   -e "ENGINETAILOR_AGY_SETTINGS=${ENGINETAILOR_AGY_SETTINGS:-}"
   -e "ENGINETAILOR_METAL_KERNELWIKI=${ENGINETAILOR_METAL_KERNELWIKI:-}"
@@ -664,10 +665,18 @@ elif [[ "$WORKER" == "agy" ]]; then
   echo "  model   : $MODEL (effort=${EFFORT:-omit})"
 else
   # Match local working launch: omit --effort when empty/none/off (Claude CLI
-  # only accepts low|medium|high|xhigh|max).
+  # only accepts low|medium|high|xhigh|max). Pass session-scoped --settings by
+  # default so Claude skips the bypass warning and never enters or promotes
+  # classifier-gated Auto Mode during unattended runs.
+  DEFAULT_CLAUDE_SETTINGS='{"skipDangerousModePermissionPrompt":true,"permissions":{"disableAutoMode":"disable"}}'
+  CLAUDE_SETTINGS_VALUE="${ENGINETAILOR_CLAUDE_SETTINGS:-$DEFAULT_CLAUDE_SETTINGS}"
+  CLAUDE_SETTINGS=""
+  if [ -n "$CLAUDE_SETTINGS_VALUE" ] && [ "$CLAUDE_SETTINGS_VALUE" != "none" ] && [ "$CLAUDE_SETTINGS_VALUE" != "off" ]; then
+    printf -v CLAUDE_SETTINGS ' --settings %q' "$CLAUDE_SETTINGS_VALUE"
+  fi
   case "${EFFORT}" in
-    ''|none|off|-) CLAUDE_CMD="claude --model '$MODEL' --dangerously-skip-permissions" ;;
-    *) CLAUDE_CMD="claude --model '$MODEL' --effort '$EFFORT' --dangerously-skip-permissions" ;;
+    ''|none|off|-) CLAUDE_CMD="claude --model '$MODEL'${CLAUDE_SETTINGS} --dangerously-skip-permissions" ;;
+    *) CLAUDE_CMD="claude --model '$MODEL' --effort '$EFFORT'${CLAUDE_SETTINGS} --dangerously-skip-permissions" ;;
   esac
   tmux send-keys -t "$SESSION" "${AGENT_PREFIX}${CLAUDE_CMD}" Enter
   ready=false
@@ -684,6 +693,19 @@ else
     fi
     if printf '%s' "$pane" | grep -q "Yes, I accept"; then
       tmux send-keys -t "$SESSION" '2'; sleep 0.3; tmux send-keys -t "$SESSION" Enter; continue
+    fi
+    if printf '%s' "$pane" | grep -qiE "Make auto mode your default|No, keep bypass|use auto mode next time"; then
+      # Decline the Auto Mode promotion dialog so the session stays in bypass
+      # mode instead of waiting on classifier approvals.
+      if printf '%s' "$pane" | grep -qiF "No, keep bypass"; then
+        tmux send-keys -t "$SESSION" Down Enter
+      else
+        tmux send-keys -t "$SESSION" Escape
+      fi
+      continue
+    fi
+    if printf '%s' "$pane" | grep -qiE "Enter to confirm|Esc to cancel"; then
+      continue
     fi
     if printf '%s' "$pane" | grep -qiE "bypass permissions on|API Usage Billing|Claude Pro|/login"; then
       ready=true; break
