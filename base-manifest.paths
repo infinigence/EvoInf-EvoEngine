@@ -149,6 +149,7 @@ orchestrate/campaign/broker.py
 orchestrate/campaign/cleanup.py
 orchestrate/campaign/cli.py
 orchestrate/campaign/cli_options.py
+orchestrate/campaign/codex_round.py
 orchestrate/campaign/collect.py
 orchestrate/campaign/commit_pin.py
 orchestrate/campaign/continuation.py
@@ -164,6 +165,7 @@ orchestrate/campaign/experiment_protocol.py
 orchestrate/campaign/external_worktree.py
 orchestrate/campaign/gpu.py
 orchestrate/campaign/handoff.py
+orchestrate/campaign/hiker_worker.py
 orchestrate/campaign/hmz_executor.py
 orchestrate/campaign/hmz_host.py
 orchestrate/campaign/hmz_runtime.py
@@ -190,6 +192,7 @@ orchestrate/campaign/templates/RESULT.schema.md
 orchestrate/campaign/templates/WORKER_ADDENDUM.md
 orchestrate/campaign/templates/event.schema.json
 orchestrate/campaign/verification_evidence.py
+orchestrate/campaign/worker_access.py
 orchestrate/campaign/worker_handoff.py
 orchestrate/canonical.py
 orchestrate/change_policy.py
@@ -473,6 +476,7 @@ tests/test_archive_receipt_retry.py
 tests/test_campaign_advisory.py
 tests/test_campaign_broker_mode.py
 tests/test_campaign_claude_health.py
+tests/test_campaign_codex_round.py
 tests/test_campaign_continuation.py
 tests/test_campaign_control_plane.py
 tests/test_campaign_deadline.py
@@ -482,6 +486,7 @@ tests/test_campaign_existing_target_promotion.py
 tests/test_campaign_experiment_feedback.py
 tests/test_campaign_experiment_planning.py
 tests/test_campaign_goal_liveness.py
+tests/test_campaign_hiker_worker.py
 tests/test_campaign_iteration.py
 tests/test_campaign_lock_run.py
 tests/test_campaign_memory_hook.py

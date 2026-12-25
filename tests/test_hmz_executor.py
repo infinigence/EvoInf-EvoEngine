@@ -419,7 +419,7 @@ class BoundedAgentTests(unittest.TestCase):
         from hmz.runtime.flowing.harnesses import settled
         from hmz.coganchor.agents.codex import CodexSession, unattended
 
-        driver = runtime.bounded_agent('codex/gpt-6-astra:xhigh')
+        driver = runtime.bounded_agent('codex/gpt-6-astra:xhigh', workspace=Path('/tmp'))
         initial = replace(driver._config, service_tier='fast')
         config = settled(initial, driver.harness, driver._kind, Permission(),
                          frozenset({HookKind.PERMISSION_REQUEST}), tellable=True, workdir='/tmp')

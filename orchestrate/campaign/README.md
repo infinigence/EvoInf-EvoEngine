@@ -29,7 +29,7 @@ Manager Codex or Claude  (tmux: enginetailor-mgr-<name>, owns planning)
   └─ reads compact events + advisory memory notes + cited evidence
         │
         ▼
-orchestrate/spawn.sh  →  native or Humanize worker (enginetailor-<slug>, isolated worktree)
+orchestrate/spawn.sh  →  Hiker, native or Humanize worker (enginetailor-<slug>, isolated worktree)
         │
         ▼
 Supervisor daemon  (deterministic; no LLM)
@@ -47,6 +47,54 @@ fixed target identity, immutable substrate/dispatch commits, GPU admission,
 worktrees, timeouts, the gate, destination ownership, cleanup, and git hygiene.
 The complete branch contract is
 [docs/TARGET-LIFECYCLE.md](../../docs/TARGET-LIFECYCLE.md).
+
+## Hiker workers
+
+The v2/v3 task templates set `worker_executor: hiker`. By default,
+EvoKernel runs `ralph_loop_variants/basic` with the selected Codex worker.
+Each turn starts a fresh Codex Goal in the same task worktree. Use a Codex
+CLI with app-server support for `thread/inject_items` and `thread/goal/set`
+(tested with 0.177.3). For native execution, set `worker_executor: spawn`.
+Existing tasks that omit the field keep native execution.
+
+Install [EvoKernel with embedded flow support](https://github.com/infinigence/EvoInf-EvoKernel/pull/3)
+outside this repository. The editable install gives Hiker access to its
+`flows/` directory. Set the interpreter before starting the campaign.
+
+```bash
+git clone https://github.com/infinigence/EvoInf-EvoKernel.git ../EvoInf-EvoKernel
+kernel=$(cd ../EvoInf-EvoKernel && pwd)
+git -C "$kernel" fetch origin refs/pull/3/head
+git -C "$kernel" switch --detach FETCH_HEAD
+uv venv --python 3.12 "$kernel/.venv"
+export ENGINETAILOR_HIKER_PYTHON="$kernel/.venv/bin/python"
+uv pip install --python "$ENGINETAILOR_HIKER_PYTHON" -e "$kernel"
+```
+
+To let a second Codex agent advise the writer after a stall, bind roles to
+members of the campaign's [private agent pool](../../docs/HUMANIZE-EXECUTOR.md).
+For example, use these TASK front matter fields with members named `writer`
+and `advisor`.
+
+```yaml
+worker_executor: hiker
+hiker_flow: predict_then_calibrate
+hiker_agents: large_model=writer,small_model=advisor
+```
+
+Hiker validates the flow and roles before launch. The same bindings work
+with `fix_across_workloads`. For `flame_chase_variants/basic`, bind at least
+two roles. The compiled contract sorts role names, which sets the relay order.
+Missing dependencies or invalid bindings fail dispatch.
+
+Hiker controls turn order, timeouts and idle detection. EvoEngine enforces
+the task deadline, device lease and measurement queue. Only changes to
+declared source paths count as progress. Inspect `runs/<slug>/hiker/` for
+the SDK revision, Goal receipts, shared state and flow summary. A flow
+that ends without a valid handoff fails the worker. The supervisor checks
+the candidate and runs the registered verifier before integration.
+
+## Humanize workers
 
 New v2/v3 TASKs may select `worker_executor: hmz` with the manager's own
 `hmz_flow`, `hmz_agents` pool binding, `hmz_max_cost` and `hmz_protect`
@@ -396,7 +444,7 @@ launched. Once spawning begins, one launch can fail without cancelling its
 siblings; every outcome is recorded separately.
 
 On a one-device lock-mode host, a reviewed target may declare
-`experiment.resources.device_access: queue`. Native and Humanize authors then
+`experiment.resources.device_access: queue`. Workers then
 use worker/task capacity without a physical lease or session device lock. Each
 TASK must declare a compiled `measurement_plan`; every worker model/device job
 uses its named, prospectively budgeted queue entry. The supervisor obtains its

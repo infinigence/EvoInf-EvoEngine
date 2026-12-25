@@ -303,6 +303,8 @@ in tmux, and returns. Prepare the machine first:
    - **`codex`** ([Codex CLI](https://github.com/openai/codex) with Goal mode; default backend, default `--model gpt-6.1-sol`, `--effort xhigh`; the paper used `gpt-5.6-sol`)
    - **`claude`** (Claude Code CLI; `--agent claude`, default `--model claude-opus-5-5[1m]`)
    - **`agy`** (Antigravity CLI; `--agent agy`, default `--model gemini-4-neon-high`)
+   - Campaign task templates default to [EvoKernel's Hiker scheduler](orchestrate/campaign/README.md#hiker-workers).
+     Set up its Python environment before dispatch. Each round runs a Codex Goal.
    - **Mixed agent pools & Humanize (`hmz`)**: pass `--agent-profile /abs/path/to/agents.json`
      (a private schema-1 pool file outside the repo, with mode-`0600` `env_file`
      credentials) to assign different backends/models to `manager`, `worker`,

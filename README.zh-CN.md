@@ -243,6 +243,7 @@ bash scripts/optimize.sh --config targets/qwen3-06b-m4-bf16/optimization-v2.json
    - **`codex`**（支持 Goal 模式的 Codex CLI；默认后端，默认 `--model gpt-6.1-sol`、`--effort xhigh`，论文使用 `gpt-5.6-sol`）
    - **`claude`**（Claude Code CLI；`--agent claude`，默认 `--model claude-opus-5-5[1m]`）
    - **`agy`**（Antigravity CLI；`--agent agy`，默认 `--model gemini-4-neon-high`）
+   - 新任务模板默认使用 [EvoKernel 的 Hiker 调度器](orchestrate/campaign/README.md#hiker-workers)，每轮运行一个 Codex Goal。首次派发前请配置 Hiker 的 Python 环境。
    - **异构 Agent 池与 Humanize（`hmz`）**：通过 `--agent-profile /abs/path/to/agents.json`（仓库外的私有 schema-1 配置，凭据使用 `0600` 权限 `env_file`）为 `manager`、`worker` 及多角色 [Humanize（`hmz`）](docs/HUMANIZE-EXECUTOR.md) 流程分配不同模型与后端。
 2. 安装 uv。launcher 会按配置自动建锁定的 Python 环境，解释器版本见
    [Python 版本](#python-版本)，`--check` 会打印它实际使用的解释器。如果用

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrate.change_policy import is_whole_file_protected
+from orchestrate.campaign.agent_profile import NAME_RE as MEMBER_NAME
 from orchestrate.campaign.collect import _strip_inline_comment, parse_front_matter
 from orchestrate.gate_registry import GATES, GateCapability, capability, validate_invocation
 
@@ -107,6 +108,35 @@ def has_explicit_acceptance_rule(win_bar: str) -> bool:
 HMZ_FIELDS = ("hmz_flow", "hmz_agents", "hmz_max_cost", "hmz_protect")
 
 
+def _agent_bindings(field: str, value: str) -> dict[str, str]:
+    agents = {}
+    for item in value.split(","):
+        role, separator, member = (part.strip() for part in item.partition("="))
+        if (not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", role)
+                or not MEMBER_NAME.fullmatch(member) or role in agents):
+            raise TaskContractError(f"{field} takes role=member[,role=member]")
+        agents[role] = member
+    return agents
+
+
+def _resolve_hiker_policy(front_matter: dict, worker_executor: str | None) -> dict:
+    fields = {key for key in front_matter if key.startswith("hiker_")}
+    if worker_executor != "hiker":
+        if fields:
+            raise TaskContractError("hiker_* fields require worker_executor: hiker")
+        return {}
+    unknown = fields - {"hiker_flow", "hiker_agents"}
+    if unknown:
+        raise TaskContractError(f"unknown Hiker fields: {', '.join(sorted(unknown))}")
+    flow = front_matter.get("hiker_flow", "ralph_loop_variants/basic").strip()
+    if not re.fullmatch(r"[a-z][a-z0-9_-]*(/[a-z][a-z0-9_-]*)*", flow):
+        raise TaskContractError("hiker_flow requires a built-in flow name")
+    policy: dict = {"hiker_flow": flow}
+    if "hiker_agents" in front_matter:
+        policy["hiker_agents"] = _agent_bindings("hiker_agents", front_matter["hiker_agents"])
+    return policy
+
+
 def _resolve_hmz_policy(front_matter: dict, worker_executor: str | None,
                         source_change_paths: list[str] | None) -> dict:
     """The manager's own Humanize flow for ``worker_executor: hmz``."""
@@ -128,14 +158,7 @@ def _resolve_hmz_policy(front_matter: dict, worker_executor: str | None,
         raise TaskContractError("hmz_flow must be a builtin flow name or a .py path")
     policy: dict = {"hmz_flow": flow}
     if front_matter.get("hmz_agents", "").strip():
-        agents = {}
-        for item in front_matter["hmz_agents"].split(","):
-            role, separator, member = (part.strip() for part in item.partition("="))
-            if (not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", role)
-                    or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", member) or role in agents):
-                raise TaskContractError("hmz_agents takes role=member[,role=member]")
-            agents[role] = member
-        policy["hmz_agents"] = agents
+        policy["hmz_agents"] = _agent_bindings("hmz_agents", front_matter["hmz_agents"])
     elif flow.endswith(".py"):
         raise TaskContractError("a package hmz_flow must bind its roles with hmz_agents")
     if "hmz_max_cost" in front_matter:
@@ -637,8 +660,9 @@ def compile_task_contract(
     worker_executor = None
     if "worker_executor" in front_matter:
         worker_executor = front_matter["worker_executor"].strip()
-        if version < 2 or worker_executor not in {"spawn", "hmz", "hmz_ralph_loop", "hmz_flame_chase"}:
-            raise TaskContractError("worker_executor requires v2+ and spawn, hmz, hmz_ralph_loop, or hmz_flame_chase")
+        if version < 2 or worker_executor not in {"spawn", "hiker", "hmz", "hmz_ralph_loop", "hmz_flame_chase"}:
+            raise TaskContractError("worker_executor requires v2+ and spawn, hiker, hmz, hmz_ralph_loop, or hmz_flame_chase")
+    hiker_policy = _resolve_hiker_policy(front_matter, worker_executor)
     hmz_policy = _resolve_hmz_policy(front_matter, worker_executor, source_change_paths)
 
     module, precision, fp8_attr, gate_capability = _resolve_gate(
@@ -1199,6 +1223,7 @@ def compile_task_contract(
         contract["policy"]["worker_wall_minutes"] = worker_wall_minutes
     if worker_executor is not None:
         contract["policy"]["worker_executor"] = worker_executor
+    contract["policy"].update(hiker_policy)
     contract["policy"].update(hmz_policy)
     if measurement_plan is not None:
         contract["policy"]["measurement_queue"] = measurement_plan

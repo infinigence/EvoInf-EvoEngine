@@ -554,7 +554,7 @@ def _prepare_dispatch_plan(
             if task_front_matter.get("_change_class") == "candidate" and st.source_search_cutoff():
                 ceiling = min(ceiling, task_budget.parse_utc(st.source_search_cutoff()))
             if ceiling <= now:
-                raise RuntimeError("Humanize worker has no remaining dispatch budget")
+                raise RuntimeError("worker has no remaining dispatch budget")
             executor_deadline = ceiling.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     _require_vendor_closure(name, slug)

@@ -160,7 +160,7 @@ def test_expired_new_clock_never_releases_an_unconfirmed_worker(tmp_path, monkey
     assert st.status == "escalated" and task["gpus"] == [0]
 
 
-@pytest.mark.parametrize("failure", ["finalized", "hard_block"])
+@pytest.mark.parametrize("failure", ["finalized", "hard_block", "waiting_hiker"])
 @pytest.mark.parametrize("stopped", [True, False])
 def test_early_failure_releases_only_confirmed_workers(tmp_path, failure, stopped):
     st = campaign()
@@ -178,8 +178,9 @@ def test_early_failure_releases_only_confirmed_workers(tmp_path, failure, stoppe
         mock.patch.object(state, "load", return_value=st),
         mock.patch.object(state, "save", side_effect=lambda _: history.append("save")),
         mock.patch.object(supervisor.time, "time", return_value=NOW.timestamp()),
-        mock.patch.object(supervisor, "_worker_finalized_without_handoff",
-                          return_value=(failure == "finalized", "no receipt")),
+        mock.patch.object(supervisor, "_worker_finalization",
+                          return_value=({"finalized": "failed", "hard_block": "inspect",
+                                         "waiting_hiker": "wait"}[failure], "no receipt")),
         mock.patch.object(supervisor, "_detect_worker_hard_block",
                           return_value=(True, "quota")),
         mock.patch.object(supervisor, "_stop_finished_worker_session",

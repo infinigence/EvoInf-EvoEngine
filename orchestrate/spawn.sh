@@ -190,7 +190,7 @@ trap cleanup_task_contract EXIT
 )
 EXECUTOR="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("policy", {}).get("worker_executor", "spawn"))' "$TASK_CONTRACT_TMP")"
 case "$EXECUTOR" in
-  spawn|hmz|hmz_ralph_loop|hmz_flame_chase) ;;
+  spawn|hiker|hmz|hmz_ralph_loop|hmz_flame_chase) ;;
   *) echo 'unsupported compiled worker executor' >&2; exit 1 ;;
 esac
 if [ -n "$REQUESTED_EXECUTOR" ] && [ "$REQUESTED_EXECUTOR" != "$EXECUTOR" ]; then
@@ -198,7 +198,7 @@ if [ -n "$REQUESTED_EXECUTOR" ] && [ "$REQUESTED_EXECUTOR" != "$EXECUTOR" ]; the
   exit 1
 fi
 if [ "$EXECUTOR" != spawn ] && [ -z "${ENGINETAILOR_TASK_DEADLINE_UTC:-}" ]; then
-  echo 'Humanize dispatch requires an absolute task deadline' >&2
+  echo "$EXECUTOR dispatch requires an absolute task deadline" >&2
   exit 1
 fi
 if [ "$DEVICE_ACCESS" = queue ]; then
@@ -399,7 +399,6 @@ fi
 printf '%s\n' "$DIRECTIVE" > "$WT/.worker-prompt.txt"
 printf '%s\n' "$GOAL_TEXT" > "$WT/.worker-goal.txt"
 
-tmux kill-session -t "$SESSION" 2>/dev/null || true
 # A resident tmux server can carry an older shell environment. Pass target
 # controls as separate arguments so paths and values never become shell code.
 SESSION_ENV=(
@@ -407,7 +406,8 @@ SESSION_ENV=(
   -e "ENGINETAILOR_MEASUREMENT_BINDING=${ENGINETAILOR_MEASUREMENT_BINDING:-}"
   -e "ENGINETAILOR_MEASUREMENT_BINDING_SHA256=${ENGINETAILOR_MEASUREMENT_BINDING_SHA256:-}"
   -e "ENGINETAILOR_AGENT_PROFILE=${ENGINETAILOR_AGENT_PROFILE:-}"
-  -e "ENGINETAILOR_WORKER_MEMBER=${ENGINETAILOR_WORKER_MEMBER:-}"
+  -e "ENGINETAILOR_WORKER_MEMBER=$WORKER_MEMBER"
+  -e "ENGINETAILOR_AGENT_MEMBER=${ENGINETAILOR_AGENT_MEMBER:-}"
   -e "CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   -e "ENGINETAILOR_CODEX_BIN=$CODEX_BIN"
   -e "CODEX_HOME=${CODEX_HOME:-$HOME/.codex}"
@@ -438,12 +438,24 @@ SESSION_ENV=(
 )
 SESSION_COMMAND=()
 if [ "$EXECUTOR" != spawn ]; then
-  HMZ_PYTHON="${ENGINETAILOR_HMZ_PYTHON:-${ENGINETAILOR_PYTHON:-python3}}"
-  HMZ_AGENT="$WORKER/$MODEL"
-  [ -n "$EFFORT" ] && HMZ_AGENT+=":$EFFORT"
-  HMZ_ARGS=("$HMZ_PYTHON" "$REPO/orchestrate/campaign/hmz_worker.py" --workspace "$WT" --slug "$SLUG"
-            --deadline "$ENGINETAILOR_TASK_DEADLINE_UTC" --agent "$HMZ_AGENT" --python "$HMZ_PYTHON")
-  printf -v HMZ_COMMAND '%q ' "${HMZ_ARGS[@]}"
+  HOST_ARGS=(--workspace "$WT" --slug "$SLUG" --deadline "$ENGINETAILOR_TASK_DEADLINE_UTC")
+  if [ "$EXECUTOR" = hiker ]; then
+    HOST_DIR=hiker
+    HOST_READY=turn-1.json
+    HIKER_PYTHON="${ENGINETAILOR_HIKER_PYTHON:-${ENGINETAILOR_PYTHON:-$(command -v python3)}}"
+    HOST=("$HIKER_PYTHON" -I "$REPO/orchestrate/campaign/hiker_worker.py" "${HOST_ARGS[@]}"
+          --backend "$WORKER" --model "$MODEL" --effort "$EFFORT")
+    "${HOST[@]}" --check
+  else
+    HOST_DIR=humanize
+    HOST_READY=worker-host.json
+    HMZ_PYTHON="${ENGINETAILOR_HMZ_PYTHON:-${ENGINETAILOR_PYTHON:-python3}}"
+    HMZ_AGENT="$WORKER/$MODEL"
+    [ -n "$EFFORT" ] && HMZ_AGENT+=":$EFFORT"
+    HOST=("$HMZ_PYTHON" "$REPO/orchestrate/campaign/hmz_worker.py" "${HOST_ARGS[@]}"
+          --agent "$HMZ_AGENT" --python "$HMZ_PYTHON")
+  fi
+  printf -v HOST_COMMAND '%q ' "${HOST[@]}"
   SESSION_ENV+=(-e "ENGINETAILOR_SHELL_SETUP=$SHELL_SETUP"
                -e "ENGINETAILOR_MODEL_DIR=$MODEL_DIR" -e "ENGINETAILOR_MODEL_REPO=$MODEL_REPO"
                -e "CUDA_VISIBLE_DEVICES=$GPU_VISIBLE" -e "ENGINETAILOR_CAMPAIGN_GPUS=$CAMPAIGN_GPUS"
@@ -452,8 +464,9 @@ if [ "$EXECUTOR" != spawn ]; then
                -e "ENGINETAILOR_BROKER_SOCKET=${ENGINETAILOR_BROKER_SOCKET:-}"
                -e "ENGINETAILOR_BROKER_OWNER=${ENGINETAILOR_BROKER_OWNER:-}"
                -e "TMPDIR=$TASK_TMPDIR" -e "PIP_CACHE_DIR=$TASK_PIP_CACHE")
-  SESSION_COMMAND=(bash -lc "eval \"\$ENGINETAILOR_SHELL_SETUP\" && exec $HMZ_COMMAND")
+  SESSION_COMMAND=(bash -lc "eval \"\$ENGINETAILOR_SHELL_SETUP\" && exec $HOST_COMMAND")
 fi
+tmux kill-session -t "$SESSION" 2>/dev/null || true
 if [ -n "$GPU_LOCKS" ]; then
   IFS=':' read -r -a GPU_LOCK_ARRAY <<< "$GPU_LOCKS"
   GPU_LOCK_COMMAND=("${ENGINETAILOR_PYTHON:-python3}" "$REPO/orchestrate/lock_run.py")
@@ -472,14 +485,14 @@ fi
 
 if [ "$EXECUTOR" != spawn ]; then
   for _ in $(seq 1 50); do
-    if [ -f "$WT/runs/$SLUG/humanize/worker-host.json" ]; then
-      echo "started bounded Humanize worker: $SESSION ($EXECUTOR)"
+    if [ -f "$WT/runs/$SLUG/$HOST_DIR/$HOST_READY" ]; then
+      echo "started bounded $HOST_DIR worker: $SESSION ($EXECUTOR)"
       exit 0
     fi
     sleep .2
   done
   tmux kill-session -t "$SESSION" 2>/dev/null || true
-  echo 'Humanize host did not produce its startup receipt' >&2
+  echo "$HOST_DIR host did not produce its startup receipt" >&2
   exit 1
 fi
 

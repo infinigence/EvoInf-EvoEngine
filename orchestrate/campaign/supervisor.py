@@ -28,6 +28,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Literal
 
 from . import (
     advisory,
@@ -552,32 +553,41 @@ _SLUG_PATH_CHARS = frozenset(
 )
 
 
-def _worker_finalized_without_handoff(task: dict, slug: str) -> tuple[bool, str]:
-    """Report whether the worker's own finalizer gave up on the handoff.
+def _worker_finalization(
+    task: dict, slug: str,
+) -> tuple[Literal["inspect", "wait", "failed"], str]:
+    """Decide whether the supervisor can inspect RESULT.md yet.
 
-    ``hmz_worker.finalize`` writes RESULT.md, validates it against this same
-    contract, and only then records ``runs/<slug>/humanize/finalization.json``.
-    A receipt with ``handoff_passed`` false therefore means the worker has
-    stopped and cannot post anything else, which is what lets the supervisor
-    release the slot instead of holding it to the dispatch-pinned deadline.
+    Hiker can leave a draft report between rounds. Native and Humanize workers
+    allow normal report inspection unless a finalizer explicitly failed.
     """
+    hiker = task.get("worker_executor") == "hiker"
+    invalid = "failed" if hiker else "inspect"
     worktree = task.get("worktree")
     if not isinstance(worktree, str) or not worktree:
-        return False, "task has no worktree"
+        return invalid, "task has no worktree"
     if (not isinstance(slug, str) or not slug or ".." in slug
             or any(char not in _SLUG_PATH_CHARS for char in slug)):
-        return False, "task slug is not receipt-path safe"
-    receipt = Path(worktree) / "runs" / slug / "humanize" / "finalization.json"
+        return invalid, "task slug is not receipt-path safe"
+    executor = "hiker" if hiker else "humanize"
+    receipt = Path(worktree) / "runs" / slug / executor / "finalization.json"
     try:
         record = json.loads(receipt.read_text(errors="strict"))
     except FileNotFoundError:
-        return False, "worker has not finalized"
+        return ("wait" if hiker else "inspect"), "worker has not finalized"
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        return False, f"cannot read worker finalization receipt: {type(exc).__name__}"
+        return invalid, f"cannot read worker finalization receipt: {type(exc).__name__}"
     if not isinstance(record, dict) or record.get("slug") != slug:
-        return False, "finalization receipt does not belong to this task"
+        return invalid, "finalization receipt does not belong to this task"
+    if hiker:
+        if record.get("handoff_passed") is not True:
+            return "failed", str(record.get("handoff_reason") or "invalid Hiker handoff")[:120]
+        candidate, error = commit_pin.current_candidate(task, slug)
+        if not candidate or candidate != record.get("candidate_commit"):
+            return "failed", error or "candidate differs from Hiker handoff"
+        return "inspect", "Hiker handoff matches the candidate"
     if record.get("handoff_passed") is not False:
-        return False, "worker finalization passed its handoff"
+        return "inspect", "worker finalization passed its handoff"
     # ``hmz_executor resume`` relaunches only the host and never re-runs
     # ``finalize()``, so a receipt from before the current launch is stale.
     # ``start()`` rewrites launch.json ``started_at`` on every start/resume.
@@ -587,11 +597,11 @@ def _worker_finalized_without_handoff(task: dict, slug: str) -> tuple[bool, str]
     except FileNotFoundError:
         started_at = None
     except (OSError, UnicodeError, ValueError, TypeError, KeyError):
-        return False, "cannot read worker launch receipt"
+        return "inspect", "cannot read worker launch receipt"
     if started_at is not None and receipt.stat().st_mtime <= started_at:
-        return False, "finalization receipt predates the current worker launch"
+        return "inspect", "finalization receipt predates the current worker launch"
     reason = str(record.get("handoff_reason") or "no reason recorded")[:120]
-    return True, f"finalization handoff_passed=false: {reason}"
+    return "failed", f"finalization handoff_passed=false: {reason}"
 
 
 _HARD_BLOCK_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -828,8 +838,8 @@ def _tick_locked(name: str, do_verify: bool = True, do_merge: bool = True) -> li
         # Finalized or persistently blocked workers cannot supply a handoff.
         # Confirm shutdown before releasing their reservations.
         if not task.get("worker_stopped_utc"):
-            finalized, finalized_reason = _worker_finalized_without_handoff(task, slug)
-            if finalized:
+            action, finalized_reason = _worker_finalization(task, slug)
+            if action == "failed":
                 _fail_worker(
                     name, st, slug, emitted,
                     f"worker finalized without a passable handoff ({finalized_reason}); "
@@ -851,6 +861,13 @@ def _tick_locked(name: str, do_verify: bool = True, do_merge: bool = True) -> li
                         event_type="worker_hard_blocked",
                     )
                     continue
+            if action == "wait":
+                _wait_for_handoff(
+                    name, st, slug, emitted, worker_timeout_h,
+                    waiting=finalized_reason,
+                    expired="Hiker worker did not finalize before timeout",
+                )
+                continue
 
         result = Path(task["worktree"]) / "RESULT.md"
         if not result.exists():
