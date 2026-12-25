@@ -120,7 +120,7 @@ def run(output: Path, snapshot: Path | None = None) -> int:
             if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, text=True).strip():
                 raise ValueError("commit source and question rubric before collecting answers")
             snapshot = resolve_model(config, snapshot)
-            from enginetailor.models.mlx.snapshot import snapshot_manifest
+            from enginetailor.snapshot import snapshot_manifest
             digest, rows = snapshot_manifest(snapshot)
             report["snapshot"] = {"path": str(snapshot), "model": config["model"], "revision": config["revision"],
                                   "manifest_sha256": digest, "files": rows}

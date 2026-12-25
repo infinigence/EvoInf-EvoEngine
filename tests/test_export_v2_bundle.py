@@ -144,6 +144,7 @@ def _make_v2_bundle(
     # The fixture repository must exercise the real plan parser used by an
     # exported runtime. Other profile files can remain inert source fixtures.
     for relative in (
+        "enginetailor/accelerator.py",
         "enginetailor/engine_plan.py",
         "enginetailor/models/qwen3/plan.py",
         "enginetailor/plugin_sdk.py",
@@ -305,6 +306,7 @@ def _make_v3_llama_bundle(root: Path) -> tuple[Path, ExecutionPlan]:
     helper = _helper()
     repo, run = helper._repo(root, profile_name="llama")
     for relative in (
+        "enginetailor/accelerator.py",
         "enginetailor/engine_plan.py",
         "enginetailor/models/llama/plan.py",
         "enginetailor/plugin_sdk.py",

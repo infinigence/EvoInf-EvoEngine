@@ -82,6 +82,7 @@ docs/library-source-fusion.md
 docs/schemas/experiment-manifest.schema.json
 enginetailor/__init__.py
 enginetailor/__main__.py
+enginetailor/accelerator.py
 enginetailor/backends/__init__.py
 enginetailor/backends/decode_graph.py
 enginetailor/backends/dg_swiglu.py
@@ -128,6 +129,7 @@ enginetailor/quantization/weights.py
 enginetailor/roofline.py
 enginetailor/sequence.py
 enginetailor/smoke.py
+enginetailor/snapshot.py
 enginetailor/substrate.py
 environments/requirements-metalinfer.txt
 environments/requirements-substrate.txt
@@ -510,6 +512,7 @@ tests/test_hmz_executor.py
 tests/test_hmz_host.py
 tests/test_hmz_worker.py
 tests/test_minimal_substrate.py
+tests/test_multi_backend_substrate.py
 tests/test_naming.py
 tests/test_optimization_intake.py
 tests/test_perf_metrics.py

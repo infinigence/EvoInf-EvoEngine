@@ -28,6 +28,11 @@ from collections.abc import Mapping, MutableMapping
 from dataclasses import InitVar, dataclass, field, replace
 from typing import Any, Protocol, runtime_checkable
 
+from enginetailor.accelerator import (
+    DEVICE_KINDS as _DEVICE_KINDS,
+    HARDWARE_IDENTITY_GENERIC_TOKENS as _HARDWARE_IDENTITY_GENERIC_TOKENS,
+)
+
 PLAN_SCHEMA_VERSION = 5
 SUPPORTED_PLAN_SCHEMA_VERSIONS = frozenset({1, 2, 3, 4, PLAN_SCHEMA_VERSION})
 PLAN_KIND = "enginetailor.execution-plan"
@@ -105,7 +110,6 @@ def known_arches() -> frozenset[str]:
 
 
 _PRECISIONS = frozenset({"bf16", "fp8"})
-_DEVICE_KINDS = frozenset({"cuda", "metal", "cpu", "ascend", "metax", "gcu", "other"})
 _ENV_NAME = re.compile(r"ENGINETAILOR_[A-Z0-9_]+\Z")
 _MISSING = object()
 
@@ -348,25 +352,10 @@ def _decode_graph_enabled(options: RuntimeOptions) -> bool:
 
 
 def _hardware_identity_key(value: str) -> str:
-    generic = {
-        "accelerator",
-        "amd",
-        "apple",
-        "ascend",
-        "cuda",
-        "device",
-        "enflame",
-        "gcu",
-        "gpu",
-        "huawei",
-        "metax",
-        "nvidia",
-        "npu",
-    }
     return "".join(
         token
         for token in re.findall(r"[a-z0-9]+", value.casefold())
-        if token not in generic
+        if token not in _HARDWARE_IDENTITY_GENERIC_TOKENS
     )
 
 
