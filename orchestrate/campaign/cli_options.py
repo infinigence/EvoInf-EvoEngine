@@ -361,7 +361,7 @@ def set_direction(p):
 
 
 def triage_memory(p):
-    p.add_argument("--backend", required=True, choices=["cuda", "metal"])
+    p.add_argument("--backend", required=True, choices=["cuda", "metal", "gcu"])
     p.add_argument("--modality", choices=["llm", "diffusion", "vla", "audio"])
     p.add_argument("--dry-run", action="store_true")
 

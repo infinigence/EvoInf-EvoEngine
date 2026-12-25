@@ -72,6 +72,7 @@ CEILING = {
     "orchestrate/campaign/target_text_corpus.py": 6,
     "orchestrate/campaign/text_existing_source.py": 4,
     "orchestrate/experiment_adapters/cuda_qwen3.py": 1,
+    "orchestrate/experiment_adapters/gcu.py": 1,
     "orchestrate/experiment_adapters/mlx_qwen3.py": 1,
     "orchestrate/local_experiment.py": 1,
     "orchestrate/semantic_compare.py": 3,

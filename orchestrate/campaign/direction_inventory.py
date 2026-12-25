@@ -179,7 +179,7 @@ def extract_recipe_metadata(path: Path) -> dict[str, Any]:
 
     backends: list[str] = []
     explicit_backend = meta.get("backend", "").strip().lower()
-    if explicit_backend in {"cuda", "metal"}:
+    if explicit_backend in {"cuda", "metal", "gcu"}:
         backends = [explicit_backend]
     else:
         has_cuda = bool(_CUDA_BACKEND_RE.search(hw_blob))
@@ -237,8 +237,8 @@ def triage_unassessed(
     manager budget triaging internal kernel-search history.
     """
     target_backend = backend.strip().lower()
-    if target_backend not in {"cuda", "metal"}:
-        raise ValueError("backend must be 'cuda' or 'metal'")
+    if target_backend not in {"cuda", "metal", "gcu"}:
+        raise ValueError("backend must be 'cuda', 'metal' or 'gcu'")
     target_modality = modality.strip().lower() if modality else None
     if target_modality is not None and target_modality not in _MODALITY_PATTERNS:
         raise ValueError("modality must be one of: " + ", ".join(sorted(_MODALITY_PATTERNS)))

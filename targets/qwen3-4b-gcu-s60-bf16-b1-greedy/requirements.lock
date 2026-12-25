@@ -1,0 +1,3 @@
+# GCU runtime (torch, torch_gcu, TopsRider, ECCL) is provided by the vendor
+# image, not installed from a public pip index. Pinning unverified versions here
+# would be a placeholder; hardware qualification records the exact stack.

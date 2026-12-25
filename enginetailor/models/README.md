@@ -22,6 +22,7 @@ Inkling-2 and MiniMax-H3. A generated checkout contains only its selected files.
 | MiniCPM5-2B · M4 | `minicpm/engine.py` owns the session and baseline. `dspark.py` adds speculative decoding. | `gate.py` for agent stability, `gate_dspark_final.py` and `bench_dspark.py` for DSpark |
 | d3-lite · M1 Pro | `d3lite/engine.py` scores the options in one forward pass. `kernels.py` loads the selected kernels. | `gate_final.py` and `bench.py` |
 | Qwen3.5-4B + DLite · M4 | `qwen35_dlite/engine.py` owns the session, the Gated DeltaNet state restore and the 8-row verification. `contract.py` pins both snapshots. | `gate_final.py` is the registered gate, `bench.py` the paired ABBA timing, `window.py` the host-window guard |
+| Qwen3-8B · Enflame GCU | `gcu/runner.py` runs the CPU eager reference against `torch_gcu`. `runtime.py` owns device readiness and `snapshot.py` verifies BF16 weights. | `gate.py`, `bench.py` and `check.py` |
 
 For a new family, keep the selected execution path here. Put the public
 launch preset, objective and workload under `targets/<id>/`. Keep per-run

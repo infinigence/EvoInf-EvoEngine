@@ -1,0 +1,53 @@
+{
+  "schema_version": 2,
+  "name": "qwen3-8b-gcu-l600-12h",
+  "target_id": "qwen3-4b-gcu-s60-bf16-b1-greedy",
+  "objective": "targets/qwen3-4b-gcu-s60-bf16-b1-greedy/OBJECTIVE.md",
+  "environment_lock": "targets/qwen3-4b-gcu-s60-bf16-b1-greedy/requirements.lock",
+  "model": {
+    "repo_id": "Qwen/Qwen3-8B",
+    "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "manifest_sha256": "eb5e39a91f21f2a4971a37717a8246f5fc80b0e763460fd5f0675e479cb9bcc4"
+  },
+  "hardware": {
+    "device_name": "Enflame L600",
+    "memory_bytes": 158334664704
+  },
+  "workload": {
+    "batch": 1,
+    "prompt_tokens": 512,
+    "steps": 128,
+    "max_context": 2048
+  },
+  "accelerator": {
+    "kind": "gcu",
+    "index": 0,
+    "lock": "/tmp/enginetailor-gcu-l600.lock"
+  },
+  "budget": {
+    "max_tasks": 12,
+    "max_wall_hours": 12,
+    "max_parallel_workers": 1,
+    "worker_timeout_hours": 1
+  },
+  "experiment": {
+    "adapter": "gcu",
+    "python": "3.12",
+    "source": {
+      "kind": "existing",
+      "ref": "main"
+    },
+    "resources": {
+      "mode": "lock",
+      "queue_timeout": 600,
+      "run_timeout": 1800
+    },
+    "semantic": {
+      "suite": "targets/qwen3-4b-gcu-s60-bf16-b1-greedy/semantic-suite.json",
+      "baseline_variant": "public",
+      "candidate_variant": "public"
+    },
+    "intake": "targets/qwen3-4b-gcu-s60-bf16-b1-greedy/ecosystem/intake.json",
+    "require_vendor_closure": false
+  }
+}

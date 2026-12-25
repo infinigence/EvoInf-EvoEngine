@@ -1,0 +1,27 @@
+[
+  {
+    "id": "q01",
+    "question": "Explain the current query and the KV cache in one paragraph.",
+    "language": "en"
+  },
+  {
+    "id": "q02",
+    "question": "What is the capital of France? Answer in one sentence.",
+    "language": "en"
+  },
+  {
+    "id": "q03",
+    "question": "Summarize the benefits of a paged KV cache in two bullet points.",
+    "language": "en"
+  },
+  {
+    "id": "q04",
+    "question": "Write a short greedy decoding loop in pseudocode.",
+    "language": "en"
+  },
+  {
+    "id": "q05",
+    "question": "Compare prefill and decode in terms of compute and memory bound behavior.",
+    "language": "en"
+  }
+]

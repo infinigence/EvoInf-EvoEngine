@@ -852,8 +852,8 @@ def compile_task_contract(
     quantization_contract: dict[str, Any] | None = None
     if version >= 3:
         execution_platform = front_matter["execution_platform"].strip().lower()
-        if execution_platform not in {"cuda", "metal"}:
-            raise TaskContractError("execution_platform must be cuda or metal")
+        if execution_platform not in {"cuda", "metal", "gcu"}:
+            raise TaskContractError("execution_platform must be cuda, metal or gcu")
         resource_policy = front_matter["resource_policy"].strip().lower()
         if resource_policy != "hardware-envelope":
             raise TaskContractError(

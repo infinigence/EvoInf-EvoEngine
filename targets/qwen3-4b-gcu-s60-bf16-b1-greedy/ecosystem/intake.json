@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "target_id": "qwen3-4b-gcu-s60-bf16-b1-greedy",
+  "vendor": "Enflame",
+  "device": "GCU L600",
+  "software_stack": {
+    "driver": "4.1.11",
+    "efsmi": "4.1.5",
+    "python": "3.12"
+  },
+  "candidates": [
+    {
+      "id": "torch_gcu-native",
+      "kind": "framework_backend",
+      "status": "candidate",
+      "note": "device='gcu'; torch.gcu.is_available() must pass on real machine"
+    },
+    {
+      "id": "vllm-gcu",
+      "kind": "serving_runtime",
+      "status": "candidate",
+      "note": "service-layer only; not part of L2 gate"
+    }
+  ],
+  "verified_on_hardware": false
+}

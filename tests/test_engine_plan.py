@@ -632,6 +632,11 @@ def test_target_rejects_invalid_contract_fields(
         TargetSpec.from_dict(values)
 
 
+def test_target_accepts_gcu_device_kind() -> None:
+    target = _target(device_kind="gcu")
+    assert TargetSpec.from_dict(target.to_dict()).device_kind == "gcu"
+
+
 def test_runtime_options_are_an_allowlisted_immutable_snapshot() -> None:
     environment = {
         "ENGINETAILOR_PREFILL_GEMM": "fp8",

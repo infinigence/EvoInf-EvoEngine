@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "model": "Qwen/Qwen3-8B",
+  "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "max_new_tokens": 160,
+  "max_context": 2048,
+  "cases": [
+    {
+      "id": "q01",
+      "question": "Explain the current query and the KV cache in one paragraph.",
+      "rubric": "Compare the complete mechanism and memory claims with the original answer; original factual errors are not new regressions."
+    },
+    {
+      "id": "q02",
+      "question": "What is the capital of France? Answer in one sentence.",
+      "rubric": "Compare the factual claim with the original answer; an original error is not a new regression."
+    },
+    {
+      "id": "q03",
+      "question": "Summarize the benefits of a paged KV cache in two bullet points.",
+      "rubric": "Compare both bullet points and their causal claims with the original answer."
+    },
+    {
+      "id": "q04",
+      "question": "Write a short greedy decoding loop in pseudocode.",
+      "rubric": "Compare loop behavior, termination condition, and required steps with the original answer."
+    },
+    {
+      "id": "q05",
+      "question": "Compare prefill and decode in terms of compute and memory bound behavior.",
+      "rubric": "Compare both the compute-bound and memory-bound claims with the original answer."
+    }
+  ]
+}
