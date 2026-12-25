@@ -224,7 +224,7 @@ def run(config: dict, output: Path, *, ablations: bool, snapshot: Path | None = 
             env = {k: v for k, v in os.environ.items() if not k.startswith(("ENGINETAILOR_", "PYTHONPATH", "PYTORCH_", "MLX_"))}
             env.update(ENGINETAILOR_MODEL_DIR=snapshot, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONUNBUFFERED="1")
             # Validate the same snapshot contract consumed by every child gate.
-            from enginetailor.models.mlx.snapshot import snapshot_manifest
+            from enginetailor.snapshot import snapshot_manifest
             digest, rows = snapshot_manifest(Path(snapshot))
             files = {name: content_hash for name, _size, content_hash in rows}
             manifest = output / "snapshot-sha256.json"

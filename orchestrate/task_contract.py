@@ -851,9 +851,12 @@ def compile_task_contract(
 
     quantization_contract: dict[str, Any] | None = None
     if version >= 3:
+        from enginetailor.accelerator import EXECUTION_PLATFORMS
+
         execution_platform = front_matter["execution_platform"].strip().lower()
-        if execution_platform not in {"cuda", "metal", "gcu"}:
-            raise TaskContractError("execution_platform must be cuda, metal or gcu")
+        if execution_platform not in EXECUTION_PLATFORMS:
+            allowed = ", ".join(sorted(EXECUTION_PLATFORMS))
+            raise TaskContractError(f"execution_platform must be one of: {allowed}")
         resource_policy = front_matter["resource_policy"].strip().lower()
         if resource_policy != "hardware-envelope":
             raise TaskContractError(

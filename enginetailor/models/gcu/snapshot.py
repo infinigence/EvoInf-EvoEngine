@@ -1,54 +1,18 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import struct
 from pathlib import Path
 
+from enginetailor.snapshot import (
+    SNAPSHOT_MANIFEST_ALGORITHM,
+    file_sha256 as _file_sha256,
+    snapshot_files as _snapshot_files,
+    snapshot_manifest,
+)
+
 from .contracts import DEFAULT_MODEL, Snapshot
-
-SNAPSHOT_MANIFEST_ALGORITHM = "sha256-v1"
-
-_SNAPSHOT_PATTERNS = ("*.json", "*.safetensors", "*.txt", "*.jinja")
-
-
-def _snapshot_files(path: Path) -> tuple[Path, ...]:
-    files = {
-        item
-        for pattern in _SNAPSHOT_PATTERNS
-        for item in path.glob(pattern)
-        if item.is_file()
-    }
-    return tuple(sorted(files, key=lambda item: item.name))
-
-
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def snapshot_manifest(path: Path) -> tuple[str, tuple[tuple[str, int, str], ...]]:
-    root = path.resolve()
-    entries = tuple(
-        (item.name, item.stat().st_size, _file_sha256(item))
-        for item in _snapshot_files(root)
-    )
-    digest = hashlib.sha256()
-    digest.update(f"enginetailor-model-manifest:{SNAPSHOT_MANIFEST_ALGORITHM}\n".encode())
-    for name, size, content_hash in entries:
-        digest.update(
-            json.dumps(
-                [name, size, content_hash],
-                ensure_ascii=True,
-                separators=(",", ":"),
-            ).encode()
-        )
-        digest.update(b"\n")
-    return digest.hexdigest(), entries
 
 
 def _read_weight_dtypes(path: Path) -> tuple[tuple[str, int, int], ...]:

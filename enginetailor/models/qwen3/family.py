@@ -47,6 +47,7 @@ _COMMON = (
     "enginetailor/checkpoint.py",
     "enginetailor/sequence.py",
     "enginetailor/backends/decode_graph.py",
+    "enginetailor/accelerator.py",
     "enginetailor/engine_plan.py",
     "enginetailor/serve_openai.py",
     "enginetailor/models/qwen3/loader.py",

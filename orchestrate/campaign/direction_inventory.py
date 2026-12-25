@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from enginetailor.accelerator import EXECUTION_PLATFORMS, RECIPE_BACKEND_PATTERNS
 from . import state as _state
 
 _INDEX_ROW = re.compile(
@@ -124,17 +125,6 @@ def sync(st: _state.CampaignState, repo_root: Path | None = None) -> dict[str, A
 
 _FRONTMATTER_KV = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
 
-_CUDA_BACKEND_RE = re.compile(
-    r"(?<![a-z0-9])(?:cuda|sm90|sm100|sm103|h[128]00|a100|rtx\s*\d{4}|"
-    r"sm_\d{2,3}|blackwell|hopper|orin|thor|jetson|triton|flashinfer|"
-    r"deepgemm|cutlass|cublas|cubin|nvcc|nsys|ncu|sgl-kernel|sglang|vllm|pdl)(?![a-z0-9])",
-    re.IGNORECASE,
-)
-_METAL_BACKEND_RE = re.compile(
-    r"(?<![a-z0-9])(?:metal|mlx|msl|apple\s*silicon|applegpu|m[1-5]\s*(?:pro|max|ultra)?|"
-    r"core\s*ml|coreml|ane|xctrace|simdgroup|threadgroup|mpsgraph|omlx)(?![a-z0-9])",
-    re.IGNORECASE,
-)
 _MODALITY_PATTERNS = {
     "diffusion": re.compile(
         r"(?<![a-z0-9])(?:diffusion|video\s+dit|dit|vae|h3\.c|minimax-h3|denoise|fl2va|image\s+gen)(?![a-z0-9])",
@@ -179,15 +169,12 @@ def extract_recipe_metadata(path: Path) -> dict[str, Any]:
 
     backends: list[str] = []
     explicit_backend = meta.get("backend", "").strip().lower()
-    if explicit_backend in {"cuda", "metal", "gcu"}:
+    if explicit_backend in EXECUTION_PLATFORMS:
         backends = [explicit_backend]
     else:
-        has_cuda = bool(_CUDA_BACKEND_RE.search(hw_blob))
-        has_metal = bool(_METAL_BACKEND_RE.search(hw_blob))
-        if has_cuda:
-            backends.append("cuda")
-        if has_metal:
-            backends.append("metal")
+        for backend_name, rx in RECIPE_BACKEND_PATTERNS.items():
+            if rx.search(hw_blob):
+                backends.append(backend_name)
 
     scope_blob = " ".join(meta.get(k, "") for k in ("modality", "model-scope", "regime"))
     scope_lower = meta.get("model-scope", "").strip().lower()
@@ -237,8 +224,9 @@ def triage_unassessed(
     manager budget triaging internal kernel-search history.
     """
     target_backend = backend.strip().lower()
-    if target_backend not in {"cuda", "metal", "gcu"}:
-        raise ValueError("backend must be 'cuda', 'metal' or 'gcu'")
+    if target_backend not in EXECUTION_PLATFORMS:
+        allowed = ", ".join(sorted(EXECUTION_PLATFORMS))
+        raise ValueError(f"backend must be one of: {allowed}")
     target_modality = modality.strip().lower() if modality else None
     if target_modality is not None and target_modality not in _MODALITY_PATTERNS:
         raise ValueError("modality must be one of: " + ", ".join(sorted(_MODALITY_PATTERNS)))

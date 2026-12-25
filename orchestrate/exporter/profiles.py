@@ -36,6 +36,7 @@ class RuntimeProfile:
 
 _PROVIDER_COMMON = (
     "enginetailor/__init__.py",
+    "enginetailor/accelerator.py",
     "enginetailor/engine_plan.py",
     # model_registry registers families from these manifests at import time.
     "enginetailor/models/_manifest.py",
@@ -76,6 +77,7 @@ _OPTIONAL_MODEL_REGISTRY_SOURCE = "enginetailor/runtime/model_registry.py"
 
 _V1_OPTIONAL_PLAN_SOURCES = frozenset(
     {
+        "enginetailor/accelerator.py",
         "enginetailor/engine_plan.py",
         "enginetailor/models/qwen3/plan.py",
         "enginetailor/models/llama/plan.py",

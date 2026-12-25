@@ -93,6 +93,7 @@ class ExportEngineTests(unittest.TestCase):
 
         for relative in profile(profile_name).source_files:
             if not include_plan_sources and relative in {
+                "enginetailor/accelerator.py",
                 "enginetailor/engine_plan.py",
                 "enginetailor/models/qwen3/plan.py",
                 "enginetailor/models/llama/plan.py",

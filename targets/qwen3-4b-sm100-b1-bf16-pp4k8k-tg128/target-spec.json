@@ -41,6 +41,7 @@
     "enginetailor/backends/sgl_jit_ops.py",
     "enginetailor/backends/sgl_jit_runtime.py",
     "enginetailor/checkpoint.py",
+    "enginetailor/accelerator.py",
     "enginetailor/engine_plan.py",
     "enginetailor/harness.py",
     "enginetailor/kernels/deepgemm_swiglu/sm100_store_cd_swiglu.cuh",

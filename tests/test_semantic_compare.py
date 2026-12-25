@@ -4,6 +4,7 @@ from contextlib import nullcontext
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -28,6 +29,50 @@ def test_cuda_adapter_requires_experiment_owned_suite(tmp_path, monkeypatch):
     assert sc.SUITE == suite
     with pytest.raises(ValueError, match="unsupported"):
         sc.configure_target("invented", suite)
+
+
+def test_plugin_semantic_runtime_resolves_gcu_and_custom_registration(tmp_path, monkeypatch):
+    for key in ("RUNTIME", "SUITE", "MODEL", "REVISION"):
+        monkeypatch.setattr(sc, key, getattr(sc, key))
+    monkeypatch.setattr(sc, "_REGISTERED_RUNTIMES", dict(sc._REGISTERED_RUNTIMES))
+
+    gcu_suite = Path(__file__).resolve().parents[1] / "targets/qwen3-4b-gcu-s60-bf16-b1-greedy/semantic-suite.json"
+    sc.configure_target("gcu", gcu_suite)
+    assert sc.RUNTIME == "gcu"
+    assert sc.MODEL == "Qwen/Qwen3-8B"
+    assert len(sc.read_suite()["cases"]) == 5
+
+    # Verify standalone __main__ script execution resolves the GCU plugin cleanly
+    # (same invocation pattern used by run_worker).
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import runpy, pathlib; "
+            "ns = runpy.run_path('orchestrate/semantic_compare.py'); "
+            f"ns['configure_target']('gcu', pathlib.Path({str(gcu_suite)!r})); "
+            "assert ns['resolve_semantic_runtime']('gcu').name == 'gcu'",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+    custom_suite = tmp_path / "custom-suite.json"
+    custom_suite.write_text(json.dumps({
+        "schema_version": 1,
+        "model": "Org/Custom-Model",
+        "revision": "a" * 40,
+        "max_new_tokens": 160,
+        "max_context": 2048,
+        "cases": [{"id": "q1", "question": "Hello?", "rubric": "Check meaning."}],
+    }))
+    sc.register_semantic_runtime(sc.SemanticRuntimeSpec(name="ascend-custom", requires_suite=True))
+    sc.configure_target("ascend-custom", custom_suite)
+    assert sc.RUNTIME == "ascend-custom"
+    assert sc.MODEL == "Org/Custom-Model"
+    assert sc.REVISION == "a" * 40
 
 
 def test_cuda_collection_refuses_cpu_shield_before_model_load(tmp_path, monkeypatch):
