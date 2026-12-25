@@ -360,6 +360,10 @@ recipes/norm-quant-fold-blockscale-fp8.md
 recipes/packed-lookahead-eight-lane-gdn-port-contract.md
 recipes/parity-seam-table-memoization.md
 recipes/per-call-orchestration-cache-fixed-contract.md
+recipes/pi05-a-qkv-rope-producer-sm87.md
+recipes/pi05-l-geglu-resource-dataflow-sm87.md
+recipes/pi05-l-geglu-shared-seam-sm87.md
+recipes/pi05-l-mlp-multiphase-sm87.md
 recipes/prefill-bucket-graph-capture.md
 recipes/prefill-elementwise-glue-one-pass-exact.md
 recipes/prefill-fp8-board-8gb-vram-guard-not-a-pp-footgun.md
