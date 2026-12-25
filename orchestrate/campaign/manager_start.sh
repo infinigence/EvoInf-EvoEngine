@@ -219,7 +219,7 @@ SESSION_ENV=(
   -e "ENGINETAILOR_CONDA_ENV=$CONDA_ENV"
   -e "CUDA_VISIBLE_DEVICES=$MANAGER_VISIBLE"
 )
-for key in CODEX_HOME ENGINETAILOR_PYTHON ENGINETAILOR_ACCELERATOR_KIND ENGINETAILOR_VISIBLE_DEVICES_ENV ENGINETAILOR_REQUIRE_VENDOR_CLOSURE ENGINETAILOR_SEMANTIC_REVIEW_REQUIRED ENGINETAILOR_SEMANTIC_BASELINE ENGINETAILOR_SEMANTIC_BASELINE_VARIANT ENGINETAILOR_SEMANTIC_CANDIDATE_VARIANT ENGINETAILOR_SEMANTIC_REFERENCE ENGINETAILOR_SEMANTIC_RUNTIME ENGINETAILOR_SEMANTIC_SUITE ENGINETAILOR_DSPARK_DRAFT_DIR ENGINETAILOR_JEV_WORKLOAD ENGINETAILOR_JEV_ANCHORS ENGINETAILOR_CLAUDE_WORKER_PERMISSION ENGINETAILOR_AGY_WORKER_PERMISSION ENGINETAILOR_AGY_SETTINGS ENGINETAILOR_METAL_KERNELWIKI SDKROOT HF_HUB_OFFLINE TRANSFORMERS_OFFLINE HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy; do
+for key in CODEX_HOME ENGINETAILOR_PYTHON ENGINETAILOR_ACCELERATOR_KIND ENGINETAILOR_VISIBLE_DEVICES_ENV ENGINETAILOR_REQUIRE_VENDOR_CLOSURE ENGINETAILOR_SEMANTIC_REVIEW_REQUIRED ENGINETAILOR_SEMANTIC_BASELINE ENGINETAILOR_SEMANTIC_BASELINE_VARIANT ENGINETAILOR_SEMANTIC_CANDIDATE_VARIANT ENGINETAILOR_SEMANTIC_REFERENCE ENGINETAILOR_SEMANTIC_RUNTIME ENGINETAILOR_SEMANTIC_SUITE ENGINETAILOR_DSPARK_DRAFT_DIR ENGINETAILOR_JEV_WORKLOAD ENGINETAILOR_JEV_ANCHORS ENGINETAILOR_CLAUDE_WORKER_PERMISSION ENGINETAILOR_CLAUDE_SETTINGS ENGINETAILOR_AGY_WORKER_PERMISSION ENGINETAILOR_AGY_SETTINGS ENGINETAILOR_METAL_KERNELWIKI SDKROOT HF_HUB_OFFLINE TRANSFORMERS_OFFLINE HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy; do
   if [ "${!key+x}" = x ]; then
     SESSION_ENV+=(-e "$key=${!key}")
   fi
@@ -399,9 +399,15 @@ else
   # Effort is optional. Bind the session UUID before sending any directive.
   CLAUDE_SESSION_ID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
   CLAUDE_STARTED_AT_MS="$(python3 -c 'import time; print(time.time_ns() // 1_000_000)')"
-  CLAUDE_CMD="claude --session-id '$CLAUDE_SESSION_ID' --model '$MANAGER_MODEL' --dangerously-skip-permissions"
+  DEFAULT_CLAUDE_SETTINGS='{"skipDangerousModePermissionPrompt":true,"permissions":{"disableAutoMode":"disable"}}'
+  CLAUDE_SETTINGS_VALUE="${ENGINETAILOR_CLAUDE_SETTINGS:-$DEFAULT_CLAUDE_SETTINGS}"
+  CLAUDE_SETTINGS=""
+  if [ -n "$CLAUDE_SETTINGS_VALUE" ] && [ "$CLAUDE_SETTINGS_VALUE" != "none" ] && [ "$CLAUDE_SETTINGS_VALUE" != "off" ]; then
+    printf -v CLAUDE_SETTINGS ' --settings %q' "$CLAUDE_SETTINGS_VALUE"
+  fi
+  CLAUDE_CMD="claude --session-id '$CLAUDE_SESSION_ID' --model '$MANAGER_MODEL'${CLAUDE_SETTINGS} --dangerously-skip-permissions"
   if [ -n "${MANAGER_EFFORT}" ]; then
-    CLAUDE_CMD="claude --session-id '$CLAUDE_SESSION_ID' --model '$MANAGER_MODEL' --effort '$MANAGER_EFFORT' --dangerously-skip-permissions"
+    CLAUDE_CMD="claude --session-id '$CLAUDE_SESSION_ID' --model '$MANAGER_MODEL' --effort '$MANAGER_EFFORT'${CLAUDE_SETTINGS} --dangerously-skip-permissions"
   fi
   tmux send-keys -t "$SESSION" "${AGENT_PREFIX}${CLAUDE_CMD}" Enter
   ready=false
@@ -418,6 +424,19 @@ else
     fi
     if printf '%s' "$pane" | grep -q "Yes, I accept"; then
       tmux send-keys -t "$SESSION" '2'; sleep 0.3; tmux send-keys -t "$SESSION" Enter; continue
+    fi
+    if printf '%s' "$pane" | grep -qiE "Make auto mode your default|No, keep bypass|use auto mode next time"; then
+      # Decline the Auto Mode promotion dialog so the manager stays in bypass
+      # mode instead of waiting on classifier approvals.
+      if printf '%s' "$pane" | grep -qiF "No, keep bypass"; then
+        tmux send-keys -t "$SESSION" Down Enter
+      else
+        tmux send-keys -t "$SESSION" Escape
+      fi
+      continue
+    fi
+    if printf '%s' "$pane" | grep -qiE "Enter to confirm|Esc to cancel"; then
+      continue
     fi
     if printf '%s' "$pane" | grep -qiE "bypass permissions on|API Usage Billing|Claude (Code|Pro)|/login"; then
       # /login prompt still counts as TUI up — human may finish auth in-pane.
