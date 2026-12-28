@@ -11,7 +11,7 @@ from orchestrate.canonical import sha256_file
 
 @pytest.fixture
 def worker(tmp_path, monkeypatch):
-    for key in ("AGENT_PROFILE", "WORKER_MEMBER", "AGENT_MEMBER"):
+    for key in ("AGENT_PROFILE", "WORKER_MEMBER", "AGENT_MEMBER", "ACCELERATOR_LOCK"):
         monkeypatch.delenv(f"ENGINETAILOR_{key}", raising=False)
     root = tmp_path / "task worktree"
     root.mkdir()
@@ -35,7 +35,6 @@ def worker(tmp_path, monkeypatch):
 
 
 def run(root, *, check=False, seconds=120):
-    pytest.importorskip("hiker.flow.embedded")
     deadline = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=seconds)
     return hiker_worker.run_worker(root, "sample", deadline.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                    agent_profile.Agent("codex", "test", "high"), check=check)
@@ -65,6 +64,18 @@ def test_preflight_rejects_expired_and_reused_task(worker):
     (worker / "runs/sample/hiker").mkdir(parents=True)
     with pytest.raises(ValueError, match="previous worker evidence"):
         run(worker, check=True)
+
+
+def test_preflight_requires_an_existing_lock_when_configured(worker, monkeypatch):
+    lock = worker.parent / "device.lock"
+    monkeypatch.setenv("ENGINETAILOR_ACCELERATOR_LOCK", str(lock))
+    with pytest.raises(ValueError, match="ENGINETAILOR_ACCELERATOR_LOCK"):
+        run(worker, check=True)
+    assert not (worker / "runs").exists()
+
+    lock.touch()
+    assert run(worker, check=True) == 0
+    assert not (worker / "runs").exists()
 
 
 def test_native_writer_advisor_handoff(worker, monkeypatch):

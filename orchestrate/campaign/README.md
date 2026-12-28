@@ -57,9 +57,23 @@ CLI with app-server support for `thread/inject_items` and `thread/goal/set`
 (tested with 0.177.3). For native execution, set `worker_executor: spawn`.
 Existing tasks that omit the field keep native execution.
 
-Install [EvoKernel with embedded flow support](https://github.com/infinigence/EvoInf-EvoKernel/pull/3)
-outside this repository. The editable install gives Hiker access to its
-`flows/` directory. Set the interpreter before starting the campaign.
+For read-only measurements or final qualification that may need more than
+three turns, set `worker_executor: spawn` before compiling the task.
+The basic Hiker loop stops after three consecutive idle turns. Measurement
+tasks have no editable source paths, so collecting measurements alone
+leaves a successful turn idle. A worker must complete its handoff by the
+third such turn. A longer deadline does not change this limit.
+
+For a shared Metal device, create the regular file named by
+`ENGINETAILOR_ACCELERATOR_LOCK` before dispatch. Use the same absolute path
+for every worker and the verifier. Hiker preflight rejects a missing file
+or a symbolic link when you set this variable.
+
+The [development requirements](../../requirements-dev.txt) install a tested
+[EvoKernel revision](https://github.com/infinigence/EvoInf-EvoKernel/pull/3)
+in editable mode so Hiker can load its `flows/` directory. If you use this
+environment, set `ENGINETAILOR_HIKER_PYTHON` to its Python executable.
+For a separate Hiker environment, run these commands before the campaign.
 
 ```bash
 git clone https://github.com/infinigence/EvoInf-EvoKernel.git ../EvoInf-EvoKernel
@@ -87,12 +101,14 @@ with `fix_across_workloads`. For `flame_chase_variants/basic`, bind at least
 two roles. The compiled contract sorts role names, which sets the relay order.
 Missing dependencies or invalid bindings fail dispatch.
 
-Hiker controls turn order, timeouts and idle detection. EvoEngine enforces
-the task deadline, device lease and measurement queue. Only changes to
-declared source paths count as progress. Inspect `runs/<slug>/hiker/` for
-the SDK revision, Goal receipts, shared state and flow summary. A flow
-that ends without a valid handoff fails the worker. The supervisor checks
-the candidate and runs the registered verifier before integration.
+Hiker sets the turn order and time budget and tracks idle turns. EvoEngine
+enforces turn timeouts, the task deadline, device leases and the measurement
+queue. Only changes to declared source paths count as progress.
+
+Inspect `runs/<slug>/hiker/` for the SDK revision, Goal receipts, shared
+state and flow summary. A flow that ends without a valid handoff fails the
+worker. The supervisor checks the candidate and runs the registered verifier
+before integration.
 
 ## Humanize workers
 

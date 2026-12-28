@@ -1,3 +1,5 @@
 -r requirements.txt
 -r environments/requirements-metalinfer.txt
 pytest>=8
+# The embedded schedules live in the checkout alongside src/.
+-e git+https://github.com/infinigence/EvoInf-EvoKernel.git@ead09d00024ff866e55bcac51b7d30d8acf4b04b#egg=hiker

@@ -23,6 +23,7 @@ from . import (
     handoff,
     state,
     task_budget,
+    worker_access,
     worker_handoff,
 )
 
@@ -106,6 +107,7 @@ def run_worker(workspace: Path, slug: str, deadline: str, default: agent_profile
     clean, reason = handoff.worktree_inputs_clean(workspace)
     if not clean:
         raise ValueError(reason)
+    worker_access.accelerator_lock()
     agents, environments = _roster(policy, default)
     labels = {role: agent.spec() for role, agent in agents.items()}
     flow = policy["hiker_flow"]
