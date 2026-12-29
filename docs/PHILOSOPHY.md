@@ -8,11 +8,11 @@ engine for one specific target — a given model, on given hardware, under a giv
 workload — by reusing what already exists and writing custom code only where
 measurement proves there is headroom.
 
-**One-sentence vision:** build an AI-inference-optimization Agent system on a
+**One-sentence vision:** build an agent-driven **optimization foundry** on a
 minimal but complete inference-engine substrate, so an Agent can understand one
 target's full inference closure and use accumulated experience to generate,
-validate, and export a high-performance engine specialized for a particular
-model, hardware platform, and workload.
+validate, and deliver high-performance paths — either as a standalone target
+engine or as upstream PRs back into mature multi-backend serving engines.
 
 ## The minimal inference engine substrate
 
@@ -46,6 +46,17 @@ surround it; they do not require a universal runtime abstraction for every
 model. Standalone inference and multi-request serving have different state
 needs. The concrete source policy and current migration limits live in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Foundry, not a competing monolith
+
+Keeping each target isolated is also how EvoEngine stays clean across hardware
+backends without rebuilding another universal serving framework. The minimal
+sandbox absorbs the complexity of autonomous agent search, profiling, and
+verification; once an execution path clears the acceptance gate, it can either
+ship standalone or be contributed upstream as PRs to mature serving engines
+(such as ApxInf, vLLM, or SGLang) that already own multi-backend maintenance,
+continuous batching, and production serving. Every backend stays decoupled
+inside EvoEngine, and every delivery path reuses the same verified evidence.
 
 ---
 

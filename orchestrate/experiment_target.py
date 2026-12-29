@@ -129,15 +129,20 @@ def _load_target_adapter(target_id, path):
 
 
 def environment(target):
+    from enginetailor.accelerator import visible_devices_env
     from orchestrate import reproduce_campaign as repro
     exp = target.experiment
     result = {"ENGINETAILOR_GPU_ALLOCATOR": "broker" if exp["resources"]["mode"] == "broker" else "local",
               "ENGINETAILOR_DEVICE_ACCESS": exp["resources"].get("device_access", "direct"),
+              "ENGINETAILOR_ACCELERATOR_KIND": target.accelerator,
               "ENGINETAILOR_ACCELERATOR_LOCK": target.lock,
               "ENGINETAILOR_REQUIRE_VENDOR_CLOSURE": "1" if exp["require_vendor_closure"] else "0",
               "ENGINETAILOR_SEMANTIC_RUNTIME": adapter(target).semantic_runtime(target),
               "ENGINETAILOR_SEMANTIC_SUITE": str((repro.REPO / exp["semantic"]["suite"]).resolve()),
               "ENGINETAILOR_SEMANTIC_CANDIDATE_VARIANT": exp["semantic"]["candidate_variant"]}
+    vis_env = visible_devices_env(target.accelerator) if target.accelerator else None
+    if vis_env:
+        result["ENGINETAILOR_VISIBLE_DEVICES_ENV"] = vis_env
     if result["ENGINETAILOR_GPU_ALLOCATOR"] == "broker":
         from orchestrate.campaign.broker import configuration
         configuration(os.environ)  # Fail before initialization when host admission is missing.
@@ -163,12 +168,15 @@ def device_run(target, argv, *, run, env=None, capture=False, locks_internally=F
             if any(task.get("status") not in TERMINAL_STATES for task in state.get("tasks", {}).values()):
                 raise repro.ReproductionError("initial preparation cannot run beside queue authors; resume the existing campaign loop")
     if resources["mode"] == "broker":
+        from enginetailor.accelerator import device_visibility_exports
         from orchestrate.campaign.broker import command, receipt
         argv = command(env, label=f"{target.name}-prepare", mode="exclusive",
                        queue_timeout=resources["queue_timeout"], run_timeout=resources["run_timeout"],
                        cwd=repro.REPO, argv=argv)
-        # CPU shield only; physical placement is exclusively owned by gpu-run.
+        # CPU shield only; physical placement is exclusively owned by the broker.
         env["CUDA_VISIBLE_DEVICES"] = "-1"
+        if target.accelerator:
+            env.update(device_visibility_exports(target.accelerator, "", shield=True))
         completed = run(argv, env=env, capture=True)
         proof = receipt((completed.stdout or "") + (completed.stderr or ""))
         if proof is None or proof[2:] != ("completed", 0):
@@ -205,7 +213,7 @@ def resolve_hf(target, python, offline, run):
     if not (path / "config.json").is_file():
         raise repro.ReproductionError("snapshot lacks config.json")
     if target.checkpoint_manifest:
-        from enginetailor.models.mlx.snapshot import snapshot_manifest
+        from enginetailor.snapshot import snapshot_manifest
         if snapshot_manifest(path)[0] != target.checkpoint_manifest:
             raise repro.ReproductionError("checkpoint content differs from the reviewed manifest")
     elif path.name != target.revision:

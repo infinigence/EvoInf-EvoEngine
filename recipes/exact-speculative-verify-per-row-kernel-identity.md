@@ -7,8 +7,9 @@ hardware: applegpu_g17d (Apple M5 Ultra, 80-core GPU, 96 GB), MLX 0.32.4
 regime: decode, B=1, greedy, DSpark MTP depth 2 (L = 3 verify rows; exactness probed at L = 2/3/4), contexts 1k/10k/100k, outputs 1024/8192 with ignore_eos
 verdict: WIN
 effect: verify logits (full vocab), every visit input, KV rows, conv states and partial rollback array_equal to L sequential 1-row steps at e1k/e10k/e100k x L = 2/3/4 (non-exact envelope control 0 rows equal, max abs 0.35-3.84); MTP-on token-identical to MTP-off on 9/9 full-length cases; local paired TPOT +17.96 % e1k/256 and +16.87 % e100k/128 (5/5 pairs each); judge suite 598.72 -> 503.12 s
-evidence: native judge full trial 26 ADMITTED 503.12 s on 55981b4b (-15.97 % vs trial 24 598.72 s, the MTP-off parent; -28.51 % vs oMLX MTP-off 703.78 s), semantic PASS, 0 garbled, every cell TTFT within +0.27 %, GATE PASS + CONTROL PASS; local numbers in runs/native-mtp-exact-verify-a/RESULT.md (bitexact-ops.json, r0/dense-probe.json, r1b/exactness-xattn.json, r2/identity-all.json, r3/paired-ab.json)
-source: runs/native-mtp-exact-verify-a; integrated as 3614e26a on campaign/inkling2-native-m5ultra-stage2 (candidate 55981b4b)
+evidence: Independent native judge 598.72 to 503.12 s (−15.97% against MTP off), all TTFT increases at most 0.27%, semantic, numerical and control checks passed. Raw measurements remain private.
+source: Inkling-2-Mini on M5 Ultra, exact multi-row verification
+transfer: applegpu_g17d/Muse Glimmer 2026-12-26 HELD for parity only (635/635 aligned predictions). Throughput fell 59.57% across paired comparisons.
 date: 2026-11-24
 model-scope: any greedy speculative decoder whose verify must match 1-row decode token for token; measured on a sparse MoE (128 experts top-8) with hybrid sliding/full attention and looped layers
 preconditions: greedy (argmax) acceptance; the 1-row decode step is the reference; the framework picks kernels from shape (MLX gemv vs gemm folding, SDPA 1-pass vs 2-pass and block count); the vendor kernel source and its template choice can be copied into a custom kernel; per-row state (KV rows, conv windows) can be rolled back
@@ -80,13 +81,20 @@ Later exact multi-row kernels on this verify built on the same rule
 - Exactness does not buy acceptance: the p16384 x128 gate prompt (1.38 tokens
   per cycle) got slower with MTP on, 18.41 -> 19.87 ms TPOT, tokens identical.
 
-## Evidence
+## Transfer to dense Q4 verification
 
-Local (worker, one process, paired AB BA AB BA AB) and independent (judge
-trial 26) results are in the frontmatter. The earlier non-exact verify was
-REJECTED by trial 22 for garbled output; see
-`text-change-on-greedy-ignore-eos-mtp-suite-pays-in-decode`.
-Worker drafts: runs/native-mtp-exact-verify-a/evidence/r1/recipes/ and
-evidence/r0/recipes/ (local run archive, untracked).
+On Muse Glimmer 1.5, reproducing the projection alone still left five
+aligned prediction mismatches. Reproducing both projection and attention
+arithmetic restored five complete answers and 635/635 aligned predictions.
+All 80 replay blocks reported zero logit drift. These were worker checks.
 
-Implementation: dd4cfdf3:enginetailor/models/inkling2/vendor/kernels.py multirow_gemv, verify_attention_exact; dd4cfdf3:enginetailor/models/inkling2/vendor/model_impl.py Inkling2Layer._verify_step_exact (campaign lane; add code: after promotion to main).
+At the same 33 calls and 260 rows on one input, inclusive verification
+time grew from 1,026 to 2,794 ms. The warm speed gate fell from 104.61 to
+43.31 tok/s. The independent 41.87 tok/s result failed the required speed.
+Use per-row identity to locate a mismatch, then measure whether the
+implementation recovers enough reuse to serve the intended workload.
+
+See also [the impact of changed text on timing](text-change-on-greedy-ignore-eos-mtp-suite-pays-in-decode.md).
+The original Inkling-2 implementation uses `multirow_gemv` and
+`verify_attention_exact` in `enginetailor/models/inkling2/vendor/kernels.py`
+on main.

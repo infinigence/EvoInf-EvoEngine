@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
+from typing import Callable
 import unicodedata
 
 
@@ -40,24 +44,93 @@ GENERATION = {"sampling": "greedy", "thinking": False, "max_new_tokens": 160,
 RUNTIME = "mlx"
 
 
+@dataclass(frozen=True)
+class SemanticRuntimeSpec:
+    """Declarative runtime adapter for ``orchestrate/semantic_compare.py``."""
+
+    name: str
+    model: str = ""
+    revision: str = ""
+    requires_suite: bool = True
+    require_admitted_env: Callable[[], dict] | None = None
+    resolve_snapshot_path: Callable[[Path | None], Path] | None = None
+    inspect_snapshot: Callable[[Path], dict] | None = None
+    run_worker: Callable[[argparse.Namespace, Path], None] | None = None
+
+
+_REGISTERED_RUNTIMES: dict[str, SemanticRuntimeSpec] = {
+    "mlx": SemanticRuntimeSpec(
+        name="mlx",
+        model="Qwen/Qwen3-0.6B",
+        revision="c1899de289a04d12100db370d81485cdf75e47ca",
+        requires_suite=False,
+    ),
+    "mlx-m4": SemanticRuntimeSpec(
+        name="mlx-m4",
+        model="Qwen/Qwen3-0.6B",
+        revision=REVISION,
+        requires_suite=False,
+    ),
+    "qwen3-cuda": SemanticRuntimeSpec(
+        name="qwen3-cuda",
+        model="Qwen/Qwen3-4B",
+        revision="1cfa9a7208912126459214e8b04321603b3df60c",
+        requires_suite=True,
+    ),
+}
+_RUNTIME_NAME_RE = re.compile(r"[a-z][a-z0-9_-]*")
+
+
+def register_semantic_runtime(spec: SemanticRuntimeSpec) -> None:
+    """Register a semantic comparison runtime adapter."""
+    if not isinstance(spec, SemanticRuntimeSpec) or not _RUNTIME_NAME_RE.fullmatch(spec.name):
+        raise ValueError("invalid semantic runtime spec")
+    _REGISTERED_RUNTIMES[spec.name] = spec
+
+
+def resolve_semantic_runtime(runtime: str) -> SemanticRuntimeSpec:
+    """Resolve a built-in, registered, or family-provided semantic runtime."""
+    if runtime in _REGISTERED_RUNTIMES:
+        return _REGISTERED_RUNTIMES[runtime]
+    if re.fullmatch(r"[a-z][a-z0-9_]*", runtime):
+        plugin_path = ROOT / "enginetailor" / "models" / runtime / "semantic.py"
+        if plugin_path.is_file():
+            trusted_imports()
+            module = importlib.import_module(f"enginetailor.models.{runtime}.semantic")
+            factory = getattr(module, "semantic_runtime", None)
+            if callable(factory):
+                caller = sys.modules.get(__name__) or SimpleNamespace(**globals())
+                spec = factory(caller)
+            else:
+                spec = getattr(module, "SEMANTIC_RUNTIME", None)
+            if isinstance(spec, SemanticRuntimeSpec) and spec.name == runtime:
+                _REGISTERED_RUNTIMES[runtime] = spec
+                return spec
+            raise ValueError(
+                f"enginetailor.models.{runtime}.semantic must export "
+                f"semantic_runtime(sc) or SEMANTIC_RUNTIME named {runtime!r}"
+            )
+    raise ValueError("unsupported semantic runtime")
+
+
 def configure_target(runtime: str, suite: Path | None):
     """Select one supported execution adapter and an experiment-owned corpus."""
     global RUNTIME, SUITE, MODEL, REVISION, GENERATION
-    if runtime not in {"mlx", "mlx-m4", "qwen3-cuda"}:
-        raise ValueError("unsupported semantic runtime")
-    if runtime == "qwen3-cuda" and suite is None:
+    spec = resolve_semantic_runtime(runtime)
+    if spec.requires_suite and suite is None:
         raise ValueError("semantic review requires an experiment-specific suite")
     RUNTIME = runtime
     if suite is not None:
         SUITE = suite.expanduser().resolve(strict=True)
     GENERATION = {"sampling": "greedy", "thinking": False, "max_new_tokens": 160,
                   "max_context": 2048, "stop": "checkpoint EOS or token budget"}
-    if runtime == "qwen3-cuda":
-        MODEL = "Qwen/Qwen3-4B"
-        REVISION = "1cfa9a7208912126459214e8b04321603b3df60c"
-    else:
-        MODEL = "Qwen/Qwen3-0.6B"
-        REVISION = "c1899de289a04d12100db370d81485cdf75e47ca"
+    if spec.model and spec.revision:
+        MODEL = spec.model
+        REVISION = spec.revision
+    elif suite is not None:
+        suite_data = json.loads(SUITE.read_text())
+        MODEL = str(suite_data.get("model") or spec.model)
+        REVISION = str(suite_data.get("revision") or spec.revision)
 
 
 def sha256(path: Path) -> str:
@@ -143,11 +216,13 @@ def trusted_imports():
 
 def snapshot_identity(path: Path):
     trusted_imports()
-    from enginetailor.models.mlx.snapshot import resolve_snapshot, snapshot_manifest
+    from enginetailor.snapshot import snapshot_manifest
     if not path.expanduser().is_dir():
         raise ValueError("snapshot must already exist locally; downloads are forbidden")
+    spec = resolve_semantic_runtime(RUNTIME)
+    if spec.inspect_snapshot is not None:
+        return spec.inspect_snapshot(path)
     if RUNTIME == "qwen3-cuda":
-        from enginetailor.models.mlx.snapshot import snapshot_manifest
         root = path.expanduser().resolve()
         config = json.loads((root / "config.json").read_text())
         if (config.get("model_type"), config.get("hidden_size"), config.get("num_hidden_layers")) != ("qwen3", 2560, 36):
@@ -155,6 +230,12 @@ def snapshot_identity(path: Path):
         digest, rows = snapshot_manifest(root)
         return {"path": str(root), "model": MODEL, "revision": REVISION,
                 "manifest_sha256": digest, "files": [list(row) for row in rows]}
+    if RUNTIME not in {"mlx", "mlx-m4"}:
+        root = path.expanduser().resolve()
+        digest, rows = snapshot_manifest(root)
+        return {"path": str(root), "model": MODEL, "revision": REVISION,
+                "manifest_sha256": digest, "files": [list(row) for row in rows]}
+    from enginetailor.models.mlx.snapshot import resolve_snapshot
     previous = os.environ.get("ENGINETAILOR_MODEL_DIR")
     try:
         os.environ["ENGINETAILOR_MODEL_DIR"] = str(path.expanduser().resolve())
@@ -170,7 +251,10 @@ def snapshot_identity(path: Path):
 
 
 def local_snapshot(requested: Path | None) -> Path:
-    if RUNTIME == "qwen3-cuda":
+    spec = resolve_semantic_runtime(RUNTIME)
+    if spec.resolve_snapshot_path is not None:
+        return spec.resolve_snapshot_path(requested)
+    if RUNTIME not in {"mlx", "mlx-m4"}:
         raw = requested or os.environ.get("ENGINETAILOR_MODEL_DIR")
         if not raw or not Path(raw).is_dir():
             raise ValueError("semantic collection requires an existing local checkpoint")
@@ -234,6 +318,9 @@ def worker(args):
     # The trusted script is outside the detached checkout. Explicitly select
     # its cwd as the only repository import root before loading runtime code.
     sys.path.insert(0, str(source))
+    spec = resolve_semantic_runtime(RUNTIME)
+    if spec.run_worker is not None:
+        return spec.run_worker(args, source)
     if RUNTIME == "qwen3-cuda":
         return cuda_worker(args, source)
     if RUNTIME == "mlx-m4":
@@ -445,9 +532,16 @@ def collect(args) -> int:
     receipt = {"schema": SCHEMA, "kind": "reference" if prepare else "comparison",
                "status": "failed", "created_at": datetime.now(timezone.utc).isoformat()}
     try:
-        if RUNTIME == "qwen3-cuda":
+        spec = resolve_semantic_runtime(RUNTIME)
+        if spec.require_admitted_env is not None:
+            environment = spec.require_admitted_env()
+            lease = nullcontext()
+        elif RUNTIME == "qwen3-cuda":
             if os.environ.get("CUDA_VISIBLE_DEVICES") in {None, "", "-1"}:
                 raise ValueError("CUDA collection must run inside an admitted broker job")
+            environment = {"runtime": RUNTIME, "python": sys.version.split()[0]}
+            lease = nullcontext()
+        elif RUNTIME not in {"mlx", "mlx-m4"}:
             environment = {"runtime": RUNTIME, "python": sys.version.split()[0]}
             lease = nullcontext()
         else:
@@ -642,7 +736,7 @@ def check_review(args) -> int:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runtime", choices=("mlx", "mlx-m4", "qwen3-cuda"),
+    parser.add_argument("--runtime",
                         default=os.environ.get("ENGINETAILOR_SEMANTIC_RUNTIME", "mlx"))
     parser.add_argument("--suite", type=Path,
                         default=os.environ.get("ENGINETAILOR_SEMANTIC_SUITE"))
