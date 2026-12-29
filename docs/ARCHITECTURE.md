@@ -212,6 +212,13 @@ required dependency for all target engines. Existing ABI and artifact readers
 remain compatibility obligations; this organization policy does not delete
 them or claim new model coverage.
 
+Because each target keeps its forward pass, state ownership, and acceptance
+gate explicit and decoupled from other hardware lanes, delivery is not locked
+to one runtime: a verified target can ship as a standalone closure, be ported
+upstream via PR into an external serving engine (such as ApxInf, vLLM, or
+SGLang) with post-migration serving checks, or be adapted into a custom native
+runtime.
+
 ## 7. Source, experiments and publication
 
 The [existing lifecycle](TARGET-LIFECYCLE.md) remains authoritative:

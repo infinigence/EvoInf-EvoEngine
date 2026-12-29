@@ -42,7 +42,15 @@ def _clean_environment(
         # These are dispatch-pinned authorities, not candidate selectors.
         # The supervisor clears ambient values before restoring its trusted
         # verify_env; preserve them across the second sanitization boundary.
-        for key in ("ENGINETAILOR_MODEL_DIR", "ENGINETAILOR_MODEL_REPO", "ENGINETAILOR_CAMPAIGN_GPUS")
+        for key in (
+            "ENGINETAILOR_MODEL_DIR",
+            "ENGINETAILOR_MODEL_REPO",
+            "ENGINETAILOR_CAMPAIGN_GPUS",
+            "ENGINETAILOR_EXTERNAL_TARGET_ENGINE",
+            "ENGINETAILOR_EXTERNAL_TARGET_REPO",
+            "ENGINETAILOR_EXTERNAL_TARGET_BRANCH",
+            "ENGINETAILOR_EXTERNAL_SOURCE_COMMIT",
+        )
         if key in child
     }
     for key in list(child):

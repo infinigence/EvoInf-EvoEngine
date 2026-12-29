@@ -3,7 +3,8 @@
 Start with the workload and hardware in the [public target table](https://github.com/infinigence/EvoInf-EvoEngine/blob/main/README.md#supported-targets).
 On `main`, follow the files below inside each family directory. The generic
 `base` includes the Llama example. The Metal profile also includes MLX, CLEF,
-Inkling-2 and MiniMax-H3. A generated checkout contains only its selected files.
+Inkling-2, MiniMax-H3 and the Muse Glimmer verification tools. A generated
+checkout contains only its selected files.
 
 ## Follow a request
 
@@ -22,6 +23,20 @@ Inkling-2 and MiniMax-H3. A generated checkout contains only its selected files.
 | MiniCPM5-2B · M4 | `minicpm/engine.py` owns the session and baseline. `dspark.py` adds speculative decoding. | `gate.py` for agent stability, `gate_dspark_final.py` and `bench_dspark.py` for DSpark |
 | d3-lite · M1 Pro | `d3lite/engine.py` scores the options in one forward pass. `kernels.py` loads the selected kernels. | `gate_final.py` and `bench.py` |
 | Qwen3.5-4B + DLite · M4 | `qwen35_dlite/engine.py` owns the session, the Gated DeltaNet state restore and the 8-row verification. `contract.py` pins both snapshots. | `gate_final.py` is the registered gate, `bench.py` the paired ABBA timing, `window.py` the host-window guard |
+| Qwen3-8B · Enflame GCU | `gcu/runner.py` runs the CPU eager reference against `torch_gcu`. `runtime.py` owns device readiness and `snapshot.py` verifies BF16 weights. | `gate.py`, `bench.py` and `check.py` |
+
+### Verification tools for external engines
+
+Muse Glimmer 1.5 30B has four text checks on `main` and `base-metal`.
+See `muse_glimmer/README.md` for inputs and commands. This family
+registers no Runtime Host loader or export profile.
+
+| Entry point | What it checks |
+| --- | --- |
+| `muse_glimmer/gate.py` | MLX affine Q4 projections against FP32 dequantization and multiplication |
+| `muse_glimmer/decode_gate.py` | Greedy mlx-lm decode with a fresh cache and a repeated reference |
+| `muse_glimmer/dflash_gate.py` | oMLX with and without DFlash-2, using paired server timings and three factual probes |
+| `muse_glimmer/apxinf_gate.py` | Ordinary greedy IDs and optional warm decode speed from an external ApxInf build |
 
 For a new family, keep the selected execution path here. Put the public
 launch preset, objective and workload under `targets/<id>/`. Keep per-run

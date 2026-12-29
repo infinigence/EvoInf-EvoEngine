@@ -610,6 +610,16 @@ def _prepare_dispatch_plan(
     if executor_deadline is not None:
         env["ENGINETAILOR_TASK_DEADLINE_UTC"] = executor_deadline
     env["CUDA_VISIBLE_DEVICES"] = "-1" if broker_mode or queue_target is not None else visible_devices
+    accelerator_kind = env.get("ENGINETAILOR_ACCELERATOR_KIND", "cuda").strip().lower() or "cuda"
+    from enginetailor.accelerator import ACCELERATOR_BACKENDS, device_visibility_exports
+    if accelerator_kind in ACCELERATOR_BACKENDS:
+        env.update(
+            device_visibility_exports(
+                accelerator_kind,
+                visible_devices,
+                shield=broker_mode or queue_target is not None,
+            )
+        )
     # This is the physical lease authority, while CUDA_VISIBLE_DEVICES also
     # remaps those devices inside the worker process.  Gates that enforce a
     # particular physical board must see both values from the same SSOT.
@@ -689,9 +699,18 @@ def _prepare_dispatch_plan(
         "CUDA_VISIBLE_DEVICES": "-1" if broker_mode else visible_devices,
         "TMPDIR": task_tmpdir,
     }
+    if accelerator_kind in ACCELERATOR_BACKENDS:
+        verify_env.update(
+            device_visibility_exports(
+                accelerator_kind,
+                visible_devices,
+                shield=broker_mode,
+            )
+        )
     if model_dir:
         verify_env["ENGINETAILOR_MODEL_DIR"] = model_dir
-    for key in ("ENGINETAILOR_SEMANTIC_REVIEW_REQUIRED", "ENGINETAILOR_SEMANTIC_BASELINE", "ENGINETAILOR_SEMANTIC_BASELINE_VARIANT",
+    for key in ("ENGINETAILOR_ACCELERATOR_KIND", "ENGINETAILOR_VISIBLE_DEVICES_ENV",
+                "ENGINETAILOR_SEMANTIC_REVIEW_REQUIRED", "ENGINETAILOR_SEMANTIC_BASELINE", "ENGINETAILOR_SEMANTIC_BASELINE_VARIANT",
                 "ENGINETAILOR_SEMANTIC_CANDIDATE_VARIANT", "ENGINETAILOR_SEMANTIC_REFERENCE", "ENGINETAILOR_SEMANTIC_RUNTIME", "ENGINETAILOR_SEMANTIC_SUITE",
                 "ENGINETAILOR_EXTERNAL_TARGET_ENGINE", "ENGINETAILOR_EXTERNAL_TARGET_REPO",
                 "ENGINETAILOR_EXTERNAL_TARGET_BRANCH", "ENGINETAILOR_EXTERNAL_SOURCE_COMMIT",

@@ -82,6 +82,7 @@ docs/library-source-fusion.md
 docs/schemas/experiment-manifest.schema.json
 enginetailor/__init__.py
 enginetailor/__main__.py
+enginetailor/accelerator.py
 enginetailor/backends/__init__.py
 enginetailor/backends/decode_graph.py
 enginetailor/backends/dg_swiglu.py
@@ -128,6 +129,7 @@ enginetailor/quantization/weights.py
 enginetailor/roofline.py
 enginetailor/sequence.py
 enginetailor/smoke.py
+enginetailor/snapshot.py
 enginetailor/substrate.py
 environments/requirements-metalinfer.txt
 environments/requirements-substrate.txt
@@ -342,6 +344,7 @@ recipes/mlx-lazy-node-construction-is-not-submission.md
 recipes/mlx-padded-batch-retains-m1-projection-reduction.md
 recipes/mlx-quantized-kv-cache-is-dequant-bound.md
 recipes/mlx-row-pruning-shape-fidelity.md
+recipes/mlx-shape-specialized-speculative-verify-graph.md
 recipes/mlx-shapeless-draft-geometry-partition.md
 recipes/mlx-split-submit-speculative-verify.md
 recipes/mlx-token-lookahead-presized-kv.md
@@ -360,6 +363,10 @@ recipes/norm-quant-fold-blockscale-fp8.md
 recipes/packed-lookahead-eight-lane-gdn-port-contract.md
 recipes/parity-seam-table-memoization.md
 recipes/per-call-orchestration-cache-fixed-contract.md
+recipes/pi05-a-qkv-rope-producer-sm87.md
+recipes/pi05-l-geglu-resource-dataflow-sm87.md
+recipes/pi05-l-geglu-shared-seam-sm87.md
+recipes/pi05-l-mlp-multiphase-sm87.md
 recipes/prefill-bucket-graph-capture.md
 recipes/prefill-elementwise-glue-one-pass-exact.md
 recipes/prefill-fp8-board-8gb-vram-guard-not-a-pp-footgun.md
@@ -399,12 +406,15 @@ recipes/sm89-source-fp8-mma-toolchain-preflight.md
 recipes/small-m-cta-downshape-can-remove-latency-hiding.md
 recipes/speculative-acceptance-beats-the-bandwidth-wall.md
 recipes/speculative-attention-arithmetic-changes-cycle-count.md
+recipes/speculative-draft-pending-kv-position-alignment.md
+recipes/speculative-tree-net-verify-pass-accounting.md
 recipes/sse-delivery-async-native-gil-decontention.md
 recipes/standalone-native-operator-c-abi-seam.md
 recipes/step-reuse-ratio-needs-per-tier-semantic-review.md
 recipes/step-reuse-skips-transformer-forwards-with-near-linear-latency-gain.md
 recipes/stratify-length-before-inferring-a-tile-threshold.md
 recipes/streaming-loader-recycle-layer-buffers.md
+recipes/sub4-draft-requantization-on-native-q4.md
 recipes/swiglu-activation-standalone-c-abi.md
 recipes/tap-conditioned-draft-verify-is-a-dependency-chain.md
 recipes/teacher-forced-tokens-do-not-freeze-stage-conditioning.md
@@ -506,6 +516,7 @@ tests/test_hmz_executor.py
 tests/test_hmz_host.py
 tests/test_hmz_worker.py
 tests/test_minimal_substrate.py
+tests/test_multi_backend_substrate.py
 tests/test_naming.py
 tests/test_optimization_intake.py
 tests/test_perf_metrics.py
