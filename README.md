@@ -7,6 +7,10 @@
 <p><b>One model, one engine — an agent-driven optimization foundry for inference runtimes.</b></p>
 
 <p>
+  <img src="./assets/evoengine-hero.webp" width="100%" alt="A model graph passes through the violet EvoEngine mark and a verification plane to reach a single chip." />
+</p>
+
+<p>
 <a href="https://arxiv.org/abs/2611.37129"><img src="https://img.shields.io/badge/arXiv-2611.37129-b31b1b.svg" alt="arXiv:2611.37129"></a>
 <a href="#citation"><img src="https://img.shields.io/badge/DAI-'26-4b8bbe.svg" alt="DAI '26"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache-2.0"></a>
@@ -53,6 +57,9 @@ and the [recipe index](recipes/INDEX.md) for techniques to try on another target
 
 ## Latest News 🔥
 
+- [2026/12] Enabling DFlash-2 in oMLX 0.8.8 for [Muse Glimmer 1.5 30B](docs/cases/MUSE-GLIMMER-M5ULTRA.md) on M5 Ultra cut median server time per output token by **61.98%**, from 19.055 to **7.244 ms**, on one short chat prompt.
+- [2026/12] [Pi0.5 on Jetson AGX Orin](docs/cases/PI05-ORIN.md) cut single-request action latency from 866.2 to **190.3 ms** in strict BF16, **4.55×** the speed of the initial implementation.
+- [2026/12] [Qwen3.5-2B on an 8 GB RTX 5070 Laptop GPU](docs/cases/QWEN35-2B-RTX5070.md) reached **68.4 tok/s** in BF16 decode after a 4K prompt, **2.09×** its eager baseline of 32.8 tok/s.
 - [2026/12] [Qwen4-35B-A3B-FP8](https://github.com/infinigence/ApxInf/pull/283) peaked at **214.4 tok/s** in single-stream decoding on M5 Ultra (ApxInf `q4_ultra`, 1K prompt).
 - [2026/12] [Inkling-2-Mini](https://github.com/infinigence/ApxInf/pull/284) peaked at **355.9 tok/s** in single-stream decoding on M5 Ultra (ApxInf, Q8 dense weights, OpenCode).
 - [2026/12] [MiniMax-H3 Fast](#benchmarks) generated a 107-frame clip **1.92× faster** than stock `h3.c` on M5 Ultra.
@@ -107,14 +114,20 @@ standalone Metal runtime:
 | Model and hardware | Workload | Baseline | EvoEngine | Change |
 |---|---|---:|---:|---:|
 | [Qwen3-4B](PAPER.md) · SM100 | BF16, 16 concurrent requests | Previous build: 3,078.6 tok/s | 4,654.8 tok/s | **51.2% higher throughput** |
-| [Pi0.5](PAPER.md) · Jetson AGX Orin | Strict BF16, one action request | PhyAI: 333.9 ms | 190.3 ms | **43.0% less time** |
+| [Pi0.5](docs/cases/PI05-ORIN.md) · Jetson AGX Orin | Strict BF16, one action request | Initial implementation · 866.2 ms | 190.3 ms | **4.55× faster** |
+| [Qwen3.5-2B](docs/cases/QWEN35-2B-RTX5070.md) · RTX 5070 Laptop | BF16, one 4K prompt, 128 output tokens | Eager decode · 32.8 tok/s | 68.4 tok/s | **2.09× faster** |
 | [Inkling-2-Mini](docs/cases/INKLING2-M5ULTRA.md) · M5 Ultra | Six requests, 1K to 100K input tokens | oMLX 0.8.2, MTP off: 703.78 s | 305.30 s | **2.31× faster** |
 | [Qwen4-35B-A3B-FP8](docs/cases/QWEN4-M5ULTRA.md) · M5 Ultra | Decode after the first token, 1K / 4K / 16K inputs | oMLX 0.8.2: 13.543 ms/token | 8.460 ms/token | **1.60× faster** |
 | [MiniMax-H3](docs/cases/MINIMAX-H3-M5ULTRA.md) · M5 Ultra | Six 22-frame shots with audio | `h3.c` with a determinism fix: 336.41 s | 240.01 s | **1.40× faster** |
 
-The first two rows come from the paper. The last three are later Mac Studio
-experiments (80 GPU cores, 96 GB). Qwen4 is a historical comparison, not
-an engine shipped on `main`.
+The Qwen3-4B row comes from the [paper](PAPER.md). Pi0.5 and Qwen3.5-2B
+each use the same engine's earlier implementation as the baseline.
+The [same-session Pi0.5 comparison](docs/cases/PI05-ORIN.md#latency)
+measured **313.27 ms** for EvoEngine and **333.88 ms** for PhyAI.
+The later 190.3 ms run had no simultaneous PhyAI measurement.
+
+The last three rows cover Mac Studio experiments (80 GPU cores, 96 GB).
+Qwen4 is a historical comparison. Its engine is absent from `main`.
 
 **MiniMax-H3:** The byte-exact path in the table reduced generation time by
 2.92% on a separate 107-frame shot. In a later experiment on that shot, the
@@ -151,6 +164,12 @@ targets on `main` are listed below:
 | MiniMax-H3 | Video+Audio DiT | Apple M5 Ultra | ✓ | [`models/minimax_h3`](enginetailor/models/minimax_h3/) | [M5 Ultra target](targets/minimax-h3-native-m5ultra-v1/) · [Case study](docs/cases/MINIMAX-H3-M5ULTRA.md) |
 | Inkling-2-Mini | LLM (100K ctx) | Apple M5 Ultra | ✓ | [`models/inkling2`](enginetailor/models/inkling2/) | [M5 Ultra target](targets/inkling2-native-m5ultra-v1/) · [Case study](docs/cases/INKLING2-M5ULTRA.md) |
 | Clef-Flash 9B | LLM (4-bit, vision) | Apple M1 Pro / M4 | ✓ | [`models/clef_flash`](enginetailor/models/clef_flash/) | [M1 Pro target](targets/clef-flash9b-4bit-m1pro-text-b1-4k/) · [M4 target](targets/clef-flash9b-4bit-m4-text-b1-4k-v1/) · [Case study](docs/cases/CLEF-FLASH-APPLE.md) |
+
+**Muse Glimmer 1.5 30B** has [verification tools](enginetailor/models/muse_glimmer/)
+on `main` and `base-metal`. The [M5 Ultra case study](docs/cases/MUSE-GLIMMER-M5ULTRA.md)
+covers the optional oMLX DFlash-2 configuration and explains why the separate
+native Metal path remains unqualified. [ApxInf PR #318](https://github.com/infinigence/ApxInf/pull/318)
+proposes text generation with optional speculative decoding.
 
 For Qwen3-0.6B, [the runner](enginetailor/models/mlx/runner.py) loads the
 model with `mlx-lm` and patches that instance. The paper used an M1 Pro;
@@ -400,8 +419,8 @@ bash scripts/make_base.sh --profile metal --check --source-ref HEAD
 ```
 
 `base` contains the shared method and Llama. Metal adds MLX, Clef, Inkling-2,
-MiniMax-H3 and profiling tools. Both branches are generated from reviewed
-`main`. Read the [branch guide](docs/TARGET-LIFECYCLE.md#metal) before starting a campaign.
+MiniMax-H3, Muse Glimmer verification tools and profiling tools. Both
+branches are generated from reviewed `main`. Read the [branch guide](docs/TARGET-LIFECYCLE.md#metal) before starting a campaign.
 
 </details>
 

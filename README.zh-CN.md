@@ -7,6 +7,10 @@
 <p><b>一个模型，一套推理引擎 —— 面向推理引擎的上游优化孵化器（Optimization Foundry）。</b></p>
 
 <p>
+  <img src="./assets/evoengine-hero.webp" width="100%" alt="模型计算图穿过紫色的 EvoEngine 标志和验证层，汇入一块芯片。" />
+</p>
+
+<p>
 <a href="https://arxiv.org/abs/2611.37129"><img src="https://img.shields.io/badge/arXiv-2611.37129-b31b1b.svg" alt="arXiv:2611.37129"></a>
 <a href="README.md#citation"><img src="https://img.shields.io/badge/DAI-'26-4b8bbe.svg" alt="DAI '26"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache-2.0"></a>
@@ -43,6 +47,9 @@ EvoEngine 在 [DAI ’26 论文](https://arxiv.org/abs/2611.37129)中使用原�
 
 ## 最新动态 🔥
 
+- [2026/12] [Muse Glimmer 1.5 30B](docs/cases/MUSE-GLIMMER-M5ULTRA.md) 在 M5 Ultra 上实测，oMLX 0.8.8 启用 DFlash-2 后，同一条短对话中服务端每个输出 token 的耗时中位数从 19.055 毫秒降至 **7.244 毫秒**，降低 **61.98%**。
+- [2026/12] [Pi0.5](docs/cases/PI05-ORIN.md) 在 Jetson AGX Orin 上采用严格 BF16 精度，单次动作推理延迟从初始版本的 866.2 毫秒降至 **190.3 毫秒**，加速 **4.55 倍**。
+- [2026/12] [Qwen3.5-2B](docs/cases/QWEN35-2B-RTX5070.md) 在 RTX 5070 Laptop GPU（8 GB）上处理 4K 输入后，BF16 解码速度从 eager 模式的 32.8 tok/s 提升至 **68.4 tok/s**，加速 **2.09 倍**。
 - [2026/12] [Qwen4-35B-A3B-FP8](https://github.com/infinigence/ApxInf/pull/283) 在 M5 Ultra 上单路解码最高达 **214.4 tok/s**（ApxInf `q4_ultra`，1K 输入）。
 - [2026/12] [Inkling-2-Mini](https://github.com/infinigence/ApxInf/pull/284) 在 M5 Ultra 上单路解码最高达 **355.9 tok/s**（ApxInf，稠密层 Q8 量化，OpenCode 提示）。
 - [2026/12] [MiniMax-H3 Fast](#性能实测) 在 M5 Ultra 上生成 107 帧视频，速度达原版 `h3.c` 的 **1.92 倍**。
@@ -86,12 +93,17 @@ EvoEngine 在 [DAI ’26 论文](https://arxiv.org/abs/2611.37129)中使用原�
 | 模型与设备 | 负载 | 基线 | EvoEngine | 变化 |
 |---|---|---:|---:|---:|
 | [Qwen3-4B](PAPER.md) · SM100 | BF16，并发 16 | 上一版本：3,078.6 token/s | 4,654.8 token/s | **吞吐量提高 51.2%** |
-| [Pi0.5](PAPER.md) · Jetson AGX Orin | 严格 BF16，单次动作请求 | PhyAI：333.9 毫秒 | 190.3 毫秒 | **耗时降低 43.0%** |
+| [Pi0.5](docs/cases/PI05-ORIN.md) · Jetson AGX Orin | 严格 BF16，单次动作请求 | 初始版本 866.2 毫秒 | 190.3 毫秒 | **加速 4.55 倍** |
+| [Qwen3.5-2B](docs/cases/QWEN35-2B-RTX5070.md) · RTX 5070 Laptop | BF16，单请求，4K 输入，生成 128 个 token | eager 解码 32.8 tok/s | 68.4 tok/s | **加速 2.09 倍** |
 | [Inkling-2-Mini](docs/cases/INKLING2-M5ULTRA.md) · M5 Ultra | 六个请求，输入 1K 至 100K token | oMLX 0.8.2，关闭 MTP：703.78 秒 | 305.30 秒 | **加速 2.31 倍** |
 | [Qwen4-35B-A3B-FP8](docs/cases/QWEN4-M5ULTRA.md) · M5 Ultra | 输入 1K、4K、16K，解码不计首 token | oMLX 0.8.2：13.543 毫秒/token | 8.460 毫秒/token | **加速 1.60 倍** |
 | [MiniMax-H3](docs/cases/MINIMAX-H3-M5ULTRA.md) · M5 Ultra | 六个 22 帧音视频镜头 | 修复确定性问题的 `h3.c`：336.41 秒 | 240.01 秒 | **加速 1.40 倍** |
 
-前两项来自论文，后三项是论文完成后在 Mac Studio（80 核 GPU、96 GB 统一内存）上的实验。Qwen4 仅保留历史对比，公开版不含该引擎。
+Qwen3-4B 数据来自[论文](PAPER.md)。Pi0.5 和 Qwen3.5-2B 分别以自身早期实现为基线。
+[Pi0.5 与 PhyAI 的同场测试](docs/cases/PI05-ORIN.md#latency)中，EvoEngine 用时 **313.27 毫秒**，PhyAI 用时 **333.88 毫秒**。
+后续测得 190.3 毫秒时，没有同步复测 PhyAI。
+
+后三项来自 Mac Studio（80 核 GPU、96 GB 统一内存）上的实验。Qwen4 仅保留历史对比，公开版不含该引擎。
 
 **MiniMax-H3**：表中的无损模式另测了一个 107 帧镜头，耗时降低 2.92%。
 后续实验在同一镜头上启用 Fast 模式，采用 BF16 视频解码并跨去噪步复用计算结果。
@@ -122,6 +134,10 @@ Fast 样片通过了人工评审，但并非逐字节一致。
 | MiniMax-H3 | 音视频 DiT | Apple M5 Ultra | ✓ | [`models/minimax_h3`](enginetailor/models/minimax_h3/) | [M5 Ultra 目标](targets/minimax-h3-native-m5ultra-v1/) · [案例报告](docs/cases/MINIMAX-H3-M5ULTRA.md) |
 | Inkling-2-Mini | LLM（100K） | Apple M5 Ultra | ✓ | [`models/inkling2`](enginetailor/models/inkling2/) | [M5 Ultra 目标](targets/inkling2-native-m5ultra-v1/) · [案例报告](docs/cases/INKLING2-M5ULTRA.md) |
 | Clef-Flash 9B | 多模态，4-bit | Apple M1 Pro / M4 | ✓ | [`models/clef_flash`](enginetailor/models/clef_flash/) | [M1 Pro 目标](targets/clef-flash9b-4bit-m1pro-text-b1-4k/) · [M4 目标](targets/clef-flash9b-4bit-m4-text-b1-4k-v1/) |
+
+**Muse Glimmer 1.5 30B** 的[验收工具](enginetailor/models/muse_glimmer/)收录在 `main` 和 `base-metal`。
+[M5 Ultra 案例](docs/cases/MUSE-GLIMMER-M5ULTRA.md)分别介绍了 oMLX 的 DFlash-2 选配和原生 Metal 路径未通过速度验收的原因。
+[ApxInf PR #318](https://github.com/infinigence/ApxInf/pull/318) 提交了文本生成和可选的投机解码支持。
 
 Qwen3-0.6B 的[运行脚本](enginetailor/models/mlx/runner.py)用 `mlx-lm` 加载模型，再替换该实例中的算子。论文使用 M1 Pro，仓库里的示例配置使用 M4。
 
@@ -316,7 +332,7 @@ bash scripts/make_base.sh --check --source-ref HEAD
 bash scripts/make_base.sh --profile metal --check --source-ref HEAD
 ```
 
-`base` 保留通用方法和 Llama；Metal 额外包含 MLX、Clef、Inkling-2、MiniMax-H3 和分析工具。
+`base` 保留通用方法和 Llama。`base-metal` 额外包含 MLX、Clef、Inkling-2、MiniMax-H3、Muse Glimmer 验收工具和分析工具。
 两个基座都由审核后的 `main` 生成。使用前请先读[分支说明](docs/TARGET-LIFECYCLE.md#metal)。
 
 </details>
