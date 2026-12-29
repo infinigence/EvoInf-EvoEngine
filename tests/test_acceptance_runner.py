@@ -291,3 +291,26 @@ def test_ordinary_gate_timeout_default_and_override(tmp_path, monkeypatch, entry
 def test_registry_rejects_invalid_default_timeout(invalid):
     with pytest.raises(ValueError, match="positive integer"):
         replace(capability("enginetailor.models.llama.gate"), default_timeout_seconds=invalid)
+
+
+def test_clean_environment_keeps_dispatch_pinned_external_target():
+    pinned = {
+        "ENGINETAILOR_MODEL_DIR": "/models/muse",
+        "ENGINETAILOR_MODEL_REPO": "muse-glimmer",
+        "ENGINETAILOR_CAMPAIGN_GPUS": "0",
+        "ENGINETAILOR_EXTERNAL_TARGET_ENGINE": "apxinf",
+        "ENGINETAILOR_EXTERNAL_TARGET_REPO": "/tmp/apxinf-task",
+        "ENGINETAILOR_EXTERNAL_TARGET_BRANCH": "et-task/example",
+        "ENGINETAILOR_EXTERNAL_SOURCE_COMMIT": "a" * 40,
+    }
+    cleaned = acceptance_runner._clean_environment(
+        {
+            **pinned,
+            "ENGINETAILOR_CANDIDATE_KNOB": "smuggled",
+            "PYTHONPATH": "/tmp/worker",
+            "PYTHONHOME": "/tmp/home",
+            "PATH": "/usr/bin",
+        },
+        {"GATE_TOKEN": "contract"},
+    )
+    assert cleaned == {**pinned, "PATH": "/usr/bin", "GATE_TOKEN": "contract"}

@@ -7,8 +7,9 @@ hardware: applegpu_g17d (Apple M5 Ultra, 80-core GPU, 96 GB), MLX 0.32.4
 regime: decode, B=1, greedy, DSpark MTP depth 2 with an exact verify; GPU-bound cycle (about 17 ms at e1k); the draft shares the target's BF16 lm_head (V 201,024 x H 2304, 926 MB) and a folded Markov head; e1k and e100k
 verdict: CONDITIONAL
 effect: draft lm_head one-buffer GPU time BF16 7 / 2 / 1 rows 1.045 / 0.963 / 0.969 ms (flat in rows), q8 g64 2 rows 0.608 ms, q4 g64 2 rows 0.388 ms (7 rows 0.690 ms, e100k probe); draft propose 2.18 -> 1.56 ms; production cycle e1k 17.18 -> 16.50 ms, e100k 22.65 -> 22.04 ms; paired q4 TPOT +3.15 % e1k/256 (5/5) and +4.54 % e100k/128, tokens identical; judge suite 332.59 -> 322.04 s
-evidence: native judge full trial 52 ADMITTED 322.04 s on 924b4b39 (-3.17 % vs R trial 50 332.59 s), every cell TPOT -3.7..-5.2 %, judge texts byte-identical to trial 50 in 18/18 records, semantic PASS, 0 garbled, GATE PASS; local R0 and paired numbers in runs/native-mtp-draft-cost-a/RESULT.md (r0/price.json, r2/q8/paired-ab.json, r2/q4/paired-ab.json)
-source: runs/native-mtp-draft-cost-a; integrated as d2c96a76 on campaign/inkling2-native-m5ultra-stage3 (candidate 924b4b39)
+evidence: Independent native judge 332.59 to 322.04 s (−3.17%), per-cell TPOT −3.7 to −5.2%, 18/18 byte-identical texts, semantic and numerical checks passed. Raw measurements remain private.
+source: Inkling-2-Mini on M5 Ultra, DSpark with a BF16 shared output head
+transfer: applegpu_g17d/Muse Glimmer 2026-12-25 NOT APPLICABLE (head already Q4). A draft-only Q2 copy lost 6.62% in paired throughput.
 date: 2026-11-25
 model-scope: speculative decoders whose drafter reuses the target's large unquantized output head (DSpark-style or MTP heads with a shared lm_head); large vocabularies
 preconditions: the verify is exact, so draft numerics only decide which proposals are accepted; the draft reads a large unquantized head once per call; the cycle is GPU-bound, so removed GPU work shortens it; memory for the draft-only copy (+0.29 GB here for the q4 lm_head and folded Markov head); tokens per cycle reported per cell at full length
@@ -60,12 +61,13 @@ copies are built once at load.
 - Cycles where the draft's GPU work is hidden behind host work: removing it
   does not shorten the cycle.
 
-## Evidence
+## Transfer to an already quantized checkpoint
 
-Local (worker R0 probes and paired AB BA AB BA AB) and independent (judge
-trial 52) results are in the frontmatter. This recipe adds the lever to
-`minicpm-official-dspark-draft-network`, which describes the shared-head
-drafter without a quantized replacement. Worker draft:
-runs/native-mtp-draft-cost-a/evidence/recipes/ (local run archive, untracked).
+Check the loaded head's storage before allocating another copy. On Muse
+Glimmer 1.5 the shared head was already affine Q4 group 64. A draft-only Q2
+copy slowed all three pairs. See [the lower-bit comparison](sub4-draft-requantization-on-native-q4.md)
+for the per-cycle cost and acceptance checks.
 
-Implementation: dd4cfdf3:enginetailor/models/inkling2/vendor/mtp_draft.py Inkling2DSparkModel.prepare_draft_head, RUNTIME_D_HEAD_BITS, DSparkDraft.propose (campaign lane; add code: after promotion to main).
+For the original Inkling-2 implementation, inspect
+`Inkling2DSparkModel.prepare_draft_head` and `DSparkDraft.propose` in
+`enginetailor/models/inkling2/vendor/mtp_draft.py` on main.

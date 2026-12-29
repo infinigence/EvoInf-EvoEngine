@@ -9,6 +9,10 @@ Historical case studies do not imply that a model ships with either base.
 The [MetalInfer dependency](../environments/requirements-metalinfer.txt) pins
 shared shader sources. Keep raw experiments and private replay inputs outside Git.
 
+The [Muse Glimmer checks](../enginetailor/models/muse_glimmer/README.md)
+use installed MLX or external engines. Their inclusion does not bundle
+oMLX or ApxInf source for this model.
+
 ## Upstream versions
 
 - [h3.c at 8974cc05](https://github.com/antirez/h3.c/tree/8974cc055ea9c02fcd14cc27dfda3e1027c05153) is the source for the [MiniMax-H3 changes](../enginetailor/models/minimax_h3/vendor/VENDOR.md).
