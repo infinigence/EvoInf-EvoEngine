@@ -1,5 +1,6 @@
 ---
 task_contract_version: 2
+worker_executor: hiker                 # use spawn for long read-only measurements or qualification
 change_class: candidate                     # candidate | measurement | protected_infrastructure
 source_change_paths: "enginetailor/ops/{{OP}}.py,tests/test_{{OP}}.py"
 integration_policy: automated               # automated | archive_only | owner_review

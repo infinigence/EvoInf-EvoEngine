@@ -300,6 +300,37 @@ class TaskContractTests(unittest.TestCase):
             with self.assertRaises(TaskContractError):
                 compile_task_contract(task, strict=True, repo_root=root)
 
+    def test_hiker_defaults_only_apply_to_new_hiker_tasks(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, task = self._repo(Path(td))
+
+            def policy(fields):
+                task.write_text(V2_TASK.replace("budget_limit:", fields + "\nbudget_limit:"))
+                return compile_task_contract(task, strict=True, repo_root=root)["policy"]
+
+            legacy = policy("")
+            self.assertNotIn("worker_executor", legacy)
+            self.assertNotIn("hiker_flow", legacy)
+            default = policy("worker_executor: hiker")
+            self.assertEqual(default["hiker_flow"], "ralph_loop_variants/basic")
+            self.assertNotIn("hiker_agents", default)
+            explicit = policy("worker_executor: hiker\nhiker_flow: predict_then_calibrate\n"
+                              "hiker_agents: large_model=primary, small_model=advisor")
+            self.assertEqual(explicit["hiker_flow"], "predict_then_calibrate")
+            self.assertEqual(explicit["hiker_agents"], {"large_model": "primary", "small_model": "advisor"})
+            hmz = policy("worker_executor: hmz\nhmz_flow: rlar\nhmz_agents: actor=primary, reviewer=advisor")
+            self.assertEqual(hmz["hmz_agents"], {"actor": "primary", "reviewer": "advisor"})
+            self.assertNotIn("hiker_flow", hmz)
+
+            for fields in ("worker_executor: spawn\nhiker_flow: x", "hiker_agents: agent=a",
+                           "worker_executor: hiker\nhmz_flow: rlar", "worker_executor: hiker\nhiker_dir: ./",
+                           "worker_executor: hiker\nhiker_flow: ../flow", "worker_executor: hiker\nhiker_flow: x.py",
+                           "worker_executor: hiker\nhiker_agents: a=first,a=second",
+                           "worker_executor: hiker\nhiker_agents: agent=codex/model",
+                           "worker_executor: hiker\nhiker_agents: "):
+                with self.subTest(fields=fields), self.assertRaises(TaskContractError):
+                    policy(fields)
+
     def test_v1_compiles_exact_benchmark_and_gate(self):
         with tempfile.TemporaryDirectory() as td:
             root, task = self._repo(Path(td))

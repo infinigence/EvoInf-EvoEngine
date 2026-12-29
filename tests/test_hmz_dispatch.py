@@ -1,9 +1,10 @@
-"""Governed Humanize dispatch uses the existing lease and spawn path."""
+"""Governed Hiker and Humanize dispatch share the native lease and spawn path."""
 import datetime as dt
 import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from orchestrate.campaign import iteration
 from types import SimpleNamespace
 
 
-@pytest.mark.parametrize('executor,minutes', [('hmz_ralph_loop', None), ('hmz_flame_chase', 10)])
+@pytest.mark.parametrize('executor,minutes', [('hmz_ralph_loop', None), ('hmz_flame_chase', 10), ('hiker', 10)])
 def test_dispatch_plan_pins_executor_deadline_and_existing_lease(tmp_path, monkeypatch, executor, minutes):
     task = tmp_path / 'TASK.md'
     task.write_text('fixed task\n')
@@ -54,7 +55,7 @@ def test_dispatch_plan_pins_executor_deadline_and_existing_lease(tmp_path, monke
     assert plan['env']['ENGINETAILOR_GPU_LOCKS'] == dispatch.gpu.LOCK_TMPL.format(i=3)
 
 
-@pytest.mark.parametrize('executor', ['spawn', 'hmz_ralph_loop', 'hmz_flame_chase'])
+@pytest.mark.parametrize('executor', ['spawn', 'hmz_ralph_loop', 'hmz_flame_chase', 'hiker'])
 def test_queue_authors_share_no_lifetime_physical_lease(tmp_path, monkeypatch, executor):
     task = tmp_path / 'TASK.md'
     task.write_text('fixed task\n')
@@ -97,7 +98,7 @@ def test_manager_admits_queue_authors_while_device_is_busy(tmp_path):
     assert 'no free accelerator lease' in direct['dispatch']['blockers']
 
 
-@pytest.mark.parametrize('executor', ['spawn', 'hmz_ralph_loop', 'hmz_flame_chase'])
+@pytest.mark.parametrize('executor', ['spawn', 'hmz_ralph_loop', 'hmz_flame_chase', 'hiker'])
 @pytest.mark.parametrize('queued', [False, True])
 def test_spawn_launches_declared_executor_with_expected_lock_ownership(tmp_path, executor, queued):
     source = Path(__file__).resolve().parents[1]
@@ -105,6 +106,14 @@ def test_spawn_launches_declared_executor_with_expected_lock_ownership(tmp_path,
     (repo / 'orchestrate/campaign').mkdir(parents=True)
     for name in ('orchestrate/spawn.sh', 'orchestrate/campaign/agent_profile.py', 'orchestrate/measurement_queue.py'):
         shutil.copyfile(source / name, repo / name)
+    (repo / 'orchestrate/campaign/hiker_worker.py').write_text('''import sys
+from pathlib import Path
+workspace = Path(sys.argv[sys.argv.index('--workspace') + 1])
+assert sys.flags.isolated and sys.argv[-1] == '--check'
+assert (workspace / '.worker-prompt.txt').is_file()
+assert not (workspace / 'runs/sample/hiker').exists()
+(workspace.parent / 'checked').touch()
+''')
     for name in ('AGENTS.md', 'candidate.py', 'tests/check.py'):
         path = repo / name
         path.parent.mkdir(exist_ok=True)
@@ -138,7 +147,10 @@ from pathlib import Path
 if sys.argv[1] == 'new-session':
     Path(os.environ['TEST_TMUX_ARGS']).write_text(json.dumps(sys.argv[1:]))
     workspace = Path(sys.argv[sys.argv.index('-c') + 1])
-    receipt = workspace / 'runs/sample/humanize/worker-host.json'
+    host = 'hiker' if os.environ['TEST_EXECUTOR'] == 'hiker' else 'humanize'
+    if host == 'hiker':
+        assert (workspace.parent / 'checked').is_file()
+    receipt = workspace / 'runs/sample' / host / ('turn-1.json' if host == 'hiker' else 'worker-host.json')
     receipt.parent.mkdir(parents=True)
     receipt.write_text('{}')
 elif sys.argv[1] == 'capture-pane':
@@ -157,7 +169,12 @@ elif sys.argv[1] == 'capture-pane':
         TEST_TMUX_ARGS=str(args_file), ENGINETAILOR_REQUIRE_VENDOR_CLOSURE='0',
         ENGINETAILOR_SHELL_SETUP='true', ENGINETAILOR_TASK_DEADLINE_UTC='2026-10-18T12:00:00Z',
         ENGINETAILOR_GPU_LOCKS=str(tmp_path / 'device.lock'), ENGINETAILOR_PYTHON=sys.executable,
-        ENGINETAILOR_HMZ_PYTHON='/prepared/sdk python', ENGINETAILOR_WORKER='codex' if executor == 'spawn' else 'claude')
+        ENGINETAILOR_HMZ_PYTHON='/prepared/sdk python',
+        ENGINETAILOR_WORKER='codex' if executor in {'spawn', 'hiker'} else 'claude')
+    if executor == 'hiker' and not queued:
+        hiker_python = binary / 'hiker python'
+        hiker_python.symlink_to(sys.executable)
+        env['ENGINETAILOR_HIKER_PYTHON'] = str(hiker_python)
     if queued:
         authority = tmp_path / 'authority'
         authority.mkdir()
@@ -185,7 +202,14 @@ elif sys.argv[1] == 'capture-pane':
     else:
         assert str(repo / 'orchestrate/lock_run.py') in args
         assert args[args.index('--lock') + 1] == str(tmp_path / 'device.lock')
-    if executor != 'spawn':
+    if executor == 'hiker':
+        command = shlex.split(args[-1].split('&& exec ', 1)[1])
+        assert command == [
+            env.get('ENGINETAILOR_HIKER_PYTHON', sys.executable), '-I', str(repo / 'orchestrate/campaign/hiker_worker.py'),
+            '--workspace', str(tmp_path / 'enginetailor-sample'), '--slug', 'sample',
+            '--deadline', '2026-10-18T12:00:00Z', '--backend', 'codex', '--model', 'gpt-6.1-sol', '--effort', 'xhigh',
+        ]
+    elif executor != 'spawn':
         command = args[-1]
         assert 'hmz_worker.py' in command and '--deadline 2026-10-18T12:00:00Z' in command
         assert '/prepared/sdk\\ python' in command

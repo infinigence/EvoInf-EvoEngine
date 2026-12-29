@@ -1,5 +1,6 @@
 ---
 task_contract_version: 2
+worker_executor: hiker
 change_class: protected_infrastructure
 integration_policy: owner_review
 source_change_paths: "enginetailor/models/{{FAM}}/__init__.py, enginetailor/models/{{FAM}}/model.py, enginetailor/models/{{FAM}}/loader.py, enginetailor/models/{{FAM}}/gate.py, enginetailor/models/{{FAM}}/bench.py, orchestrate/guard.py, orchestrate/gate_registry.py"

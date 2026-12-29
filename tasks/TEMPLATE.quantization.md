@@ -1,5 +1,6 @@
 ---
 task_contract_version: 3
+worker_executor: hiker
 change_class: candidate
 source_change_paths: "enginetailor/backends/{{ADAPTER}}.py,tests/test_{{ADAPTER}}.py"
 integration_policy: automated

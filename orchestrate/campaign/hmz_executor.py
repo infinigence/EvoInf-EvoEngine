@@ -39,7 +39,8 @@ def digest(path: Path) -> str:
 def executor_sources() -> dict[str, str]:
     here = Path(__file__).resolve()
     files = [here, here.with_name('hmz_runtime.py'), here.with_name('hmz_host.py'),
-             here.with_name('agent_profile.py'), here.parents[1] / 'round_progress.py',
+             here.with_name('agent_profile.py'), here.with_name('worker_access.py'),
+             here.parents[1] / 'round_progress.py',
              here.parents[1] / 'lock_run.py']
     return {str(path): digest(path) for path in files}
 

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from orchestrate.campaign.collect import parse_front_matter
 from orchestrate.guard import _MODEL_MODULE_RE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,11 @@ def _existing_references(text: str) -> tuple[set[str], set[str]]:
     paths = {p for p in PATH_RE.findall(text) if "{{" not in p}
     modules = {m for m in MODULE_RE.findall(text) if "{{" not in m}
     return paths, modules
+
+
+@pytest.mark.parametrize("template", TEMPLATES, ids=lambda p: p.name)
+def test_new_task_defaults_to_hiker(template):
+    assert parse_front_matter(template.read_text())["worker_executor"] == "hiker"
 
 
 @pytest.mark.parametrize("template", TEMPLATES, ids=lambda p: p.name)
